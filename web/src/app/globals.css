@@ -271,10 +271,11 @@
   }
   .actor-link:hover,
   .actor-link:focus-visible {
-    color: var(--color-clay);
-    text-decoration: underline solid;
-    background: color-mix(in srgb, var(--color-clay) 18%, transparent);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-clay) 18%, transparent);
+    /* Reversed out of the accent: cream on clay reads at a glance. */
+    color: var(--color-cream);
+    text-decoration: none;
+    background: var(--color-clay);
+    box-shadow: 0 0 0 2px var(--color-clay);
   }
   .actor-tip {
     display: none;
