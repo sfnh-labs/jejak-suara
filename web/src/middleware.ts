@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { PASSWORD_COOKIE, passwordToken, sameToken } from "@/lib/kurasiPassword";
 
 /**
  * Gate for /kurasi.
@@ -14,8 +15,9 @@ import { NextResponse, type NextRequest } from "next/server";
  *   CF_ACCESS_TEAM_DOMAIN   e.g. yourteam.cloudflareaccess.com
  *   CF_ACCESS_AUD           the Application Audience tag from the Access app
  *
- * With them unset the gate fails closed in production and opens in `next dev`,
- * so local curation needs no Cloudflare account.
+ * With them unset the gate fails closed in production and, in `next dev`,
+ * asks for KURASI_PASSWORD when that is set (a phone on the same Wi-Fi reaches
+ * the dev server too), so local curation needs no Cloudflare account.
  */
 
 interface Jwk {
@@ -107,7 +109,7 @@ export async function middleware(req: NextRequest) {
   const aud = process.env.CF_ACCESS_AUD;
 
   if (!teamDomain || !aud) {
-    if (process.env.NODE_ENV !== "production") return NextResponse.next();
+    if (process.env.NODE_ENV !== "production") return passwordGate(req);
     return new NextResponse("Kurasi is not configured for this deployment.", {
       status: 503,
     });
@@ -128,6 +130,20 @@ export async function middleware(req: NextRequest) {
   }
 
   return NextResponse.next();
+}
+
+/** `next dev`: the KURASI_PASSWORD cookie, or the sign-in page (lib/kurasiPassword). */
+async function passwordGate(req: NextRequest): Promise<NextResponse> {
+  const password = process.env.KURASI_PASSWORD;
+  if (!password) return NextResponse.next();
+  const have = req.cookies.get(PASSWORD_COOKIE)?.value ?? "";
+  if (sameToken(have, await passwordToken(password))) return NextResponse.next();
+  // A form post or server action without it is refused; a page goes to sign in.
+  if (req.method !== "GET" && req.method !== "HEAD") return new NextResponse("Unauthorized", { status: 401 });
+  const url = req.nextUrl.clone();
+  url.pathname = "/kurasi-masuk";
+  url.search = `?next=${encodeURIComponent(req.nextUrl.pathname + req.nextUrl.search)}`;
+  return NextResponse.redirect(url);
 }
 
 export const config = {

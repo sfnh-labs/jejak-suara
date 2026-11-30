@@ -6,6 +6,10 @@ const nextConfig: NextConfig = {
   // requires, which break when bundled, so leave it as a runtime require.
   // Production uses the Neon HTTP driver and never loads this.
   serverExternalPackages: ["pg"],
+  // `next dev` opened from a phone on the same Wi-Fi: the Mac's LAN address
+  // (any, as the router hands them out) or its Bonjour name. /kurasi asks for
+  // KURASI_PASSWORD there (src/middleware.ts).
+  allowedDevOrigins: ["192.168.*.*", "*.local"],
 };
 
 export default nextConfig;
