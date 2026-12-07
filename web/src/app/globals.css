@@ -1159,7 +1159,16 @@
   .kurasi-nav .nav-links { flex: none; }
   .kurasi-nav[data-more] .nav-strip-inner { mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
   @media (max-width: 900px) {
-    .peristiwa-list { position: static !important; max-height: 45vh !important; }
+    /* Peristiwa on a phone: the list is the page, one scroll, and an event
+       picked from it opens over it as a sheet (kurasi/peristiwa/page.tsx). */
+    .peristiwa-list { position: static !important; max-height: none !important; overflow: visible !important; }
+    .peristiwa-detail { display: none; }
+    .peristiwa-detail[data-open] {
+      display: block; position: fixed; inset: 0; z-index: 41; overflow-y: auto; overscroll-behavior: contain;
+      background: var(--color-cream); border-top: none !important;
+    }
+    .peristiwa-sheet-bar { display: flex !important; }
+    body:has(.peristiwa-detail[data-open]) { overflow: hidden; }
   }
   @media (max-width: 760px) {
     .verdict-bar { position: static !important; }
