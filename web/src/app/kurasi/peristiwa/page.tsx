@@ -71,7 +71,7 @@ export default async function PeristiwaPage({ searchParams }: { searchParams: Pr
             const on = p.event_id === selected?.event_id;
             const [tone, label] = statusOf(p.curated);
             return (
-              <Link key={p.event_id} href={href({ id: p.event_id })} aria-current={on ? "true" : undefined}
+              <Link key={p.event_id} href={href({ id: p.event_id })} scroll={false} aria-current={on ? "true" : undefined}
                 style={{ display: "flex", flexDirection: "column", gap: 4, padding: "13px 12px", borderTop: i ? `1px solid ${RULE}` : "none", background: on ? INK : "transparent", color: on ? "var(--color-cream)" : INK, textDecoration: "none" }}>
                 <span style={{ fontSize: 14.5, fontWeight: 600, lineHeight: 1.35 }}>{p.title ?? `#${p.event_id}`}</span>
                 <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12, color: on ? "var(--color-parchment)" : MUTED }}>
@@ -84,7 +84,30 @@ export default async function PeristiwaPage({ searchParams }: { searchParams: Pr
           })}
         </nav>
 
-        <section aria-label="Peristiwa terpilih" style={{ flex: "999 1 560px", minWidth: 0, borderTop: `3px double ${INK}` }}>
+        {/* Beside the list on a desk screen. On a phone it is hidden until an
+            event is picked (?id=), then opens over the list as a sheet; its ✕
+            goes back to the list where it was (globals.css, .peristiwa-detail). */}
+        <section
+          key={selected?.event_id ?? 0}
+          aria-label="Peristiwa terpilih"
+          className="peristiwa-detail"
+          data-open={sp.id && selected ? "" : undefined}
+          style={{ flex: "999 1 560px", minWidth: 0, borderTop: `3px double ${INK}` }}
+        >
+          <div
+            className="peristiwa-sheet-bar"
+            style={{
+              display: "none", position: "sticky", top: 0, zIndex: 2, alignItems: "center", justifyContent: "space-between", gap: 12,
+              padding: "10px 16px", background: "var(--color-cream)", borderBottom: `3px double ${INK}`,
+            }}
+          >
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--color-clay)" }}>
+              Peristiwa{selected ? ` #${selected.event_id}` : ""}
+            </span>
+            <Link href={href({})} scroll={false} aria-label="Tutup, kembali ke daftar" style={{ display: "inline-grid", placeItems: "center", width: 36, height: 36, borderRadius: "50%", border: `1px solid ${RULE}`, color: INK, textDecoration: "none", fontSize: 18 }}>
+              ✕
+            </Link>
+          </div>
           {!selected ? (
             <p style={{ fontSize: 13.5, color: MUTED, padding: 20, margin: 0 }}>Pilih sebuah peristiwa.</p>
           ) : (
