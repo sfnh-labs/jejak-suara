@@ -1,10 +1,11 @@
 import Link from "next/link";
 import FigurePortrait from "@/components/FigurePortrait";
 import { notFound } from "next/navigation";
-import { REASONS, figureTitle, positionLine, getRelated, getFigureOptions, getOrgChoices, getFollowupCandidates, getItem, getReading, reasonLabel, type Related, type FigureOption, type FollowupCandidate, type FollowupRow, type Item, type Rework, type ReworkSnapshot, type LinkRow, type NamedPerson, type QuoteRow } from "@/lib/curation";
+import { REASONS, getDecidedName, getNameQuotes, figureTitle, positionLine, getRelated, getFigureOptions, getOrgChoices, getFollowupCandidates, getItem, getReading, reasonLabel, type Related, type FigureOption, type FollowupCandidate, type FollowupRow, type Item, type Rework, type ReworkSnapshot, type LinkRow, type NamedPerson, type QuoteRow } from "@/lib/curation";
 import { decide } from "../kandidat/actions";
 import { AboutEditor, FigurePicker, SpeakerEditor } from "../FigurePicker";
 import { ArticleReader, type ReaderFocus, type ReaderTerm } from "../ArticleReader";
+import { ReplaceUrl } from "../ReplaceUrl";
 import { EventPanel, FigurePanel, type Relation } from "../SidePanel";
 import { eventPanel, getEventPeek, getFigurePeek, parsePanel, type EventPeek, type FigurePeek, type PanelRef } from "@/lib/panels";
 import { PointList } from "../CurationPoints";
@@ -48,10 +49,10 @@ export default async function KurasiItem({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ perlu?: string; cari?: string; baca?: string; p?: string; panel?: string }>;
+  searchParams: Promise<{ perlu?: string; cari?: string; baca?: string; p?: string; panel?: string; nama?: string; sudah?: string }>;
 }) {
   const { id } = await params;
-  const { perlu, cari = "", baca, p: pointParam, panel: panelParam } = await searchParams;
+  const { perlu, cari = "", baca, p: pointParam, panel: panelParam, nama, sudah } = await searchParams;
   const eventId = Number(id);
   if (!Number.isInteger(eventId) || eventId <= 0) notFound();
   const [item, figures, orgs] = await Promise.all([getItem(eventId), getFigureOptions(), getOrgChoices()]);
@@ -78,17 +79,26 @@ export default async function KurasiItem({
       : [];
   // The page's own address with the drawer set or cleared; the other
   // parameters ride along so opening an article or a panel loses nothing.
-  const at = (side: { baca?: string; p?: number; panel?: string } = {}) => {
+  const at = (side: { baca?: string; p?: number; panel?: string; nama?: string; sudah?: string } = {}) => {
     const q = new URLSearchParams();
     if (perlu) q.set("perlu", perlu);
     if (side.baca) q.set("baca", side.baca);
     if (side.baca && side.p) q.set("p", String(side.p));
+    if (side.baca && side.nama) q.set("nama", side.nama);
     if (side.panel) q.set("panel", side.panel);
     if (side.panel === "lini" && cari) q.set("cari", cari);
+    if (side.sudah) q.set("sudah", side.sudah);
     const qs = q.toString();
     return `/kurasi/${eventId}${qs ? `?${qs}` : ""}`;
   };
   const read = (article: string) => at({ baca: article });
+  // An article opened from a new name's drawer: at the sentence that names
+  // them, and closing it goes back to that drawer rather than the page.
+  const readName = (article: string, slug: string) => at({ baca: article, nama: slug });
+  const sighted = reading && nama
+    ? item.named.find((x) => x.kind === "candidate" && x.id === nama)?.found?.find((f) => f.article === reading.id)
+    : undefined;
+  const readerClose = reading && nama ? at({ panel: `nama:${nama}` }) : at();
   const open: Open = (panel) => at({ panel });
   const terms = readerTerms(item, actors);
   // "baca beritanya" on a point: the reader opens at the paragraph it quotes.
@@ -98,7 +108,19 @@ export default async function KurasiItem({
         paragraph: focused.paragraph,
         highlight: focused.hl_start !== null && focused.hl_end !== null ? focused.paragraph.slice(focused.hl_start, focused.hl_end) : null,
       }
-    : undefined;
+    : sighted
+      ? { paragraph: sighted.paragraph, highlight: sighted.sentence }
+      : undefined;
+  // A new name decided in its drawer leaves the record's list. The drawer
+  // closes on it, and the page says what became of the name beside the list
+  // it left (?sudah=), where the figure it joined now shows.
+  const justDecided = panelRef?.kind === "nama" && !item.named.some((x) => x.kind === "candidate" && x.id === panelRef.id)
+    ? panelRef.id
+    : !panelRef && !baca && sudah ? sudah : null;
+  const decidedName = justDecided ? await getDecidedName(justDecided.slice(0, 200)) : null;
+  const nameAsked = panelRef?.kind === "nama" ? item.named.find((x) => x.kind === "candidate" && x.id === panelRef.id) : undefined;
+  const nameQuotes = nameAsked ? await getNameQuotes(nameAsked.name) : null;
+  const closeDecided = decidedName && panelRef?.kind === "nama" ? at({ sudah: justDecided ?? undefined }) : null;
   // The banner the site would show, borrowed ones included (peristiwa only).
   const image = isRecord
     ? null
@@ -215,7 +237,7 @@ export default async function KurasiItem({
                 <EventBanner eventId={item.event_id} image={image} />
               </Card>
             )}
-            <Relasi item={item} actors={actors} open={open} />
+            <Relasi item={item} actors={actors} open={open} decided={decidedName} />
           </>
         }
       />
@@ -226,9 +248,11 @@ export default async function KurasiItem({
       </p>
 
       {reading ? (
-        <Drawer crumb={<>{what} #{item.event_id} › Artikel</>} title={reading.source} closeHref={at()} width={760}>
-          <ArticleReader article={reading} terms={terms} closeHref={at()} focus={focus} bare />
+        <Drawer crumb={<>{what} #{item.event_id} › Artikel</>} title={reading.source} closeHref={readerClose} width={760}>
+          <ArticleReader article={reading} terms={terms} closeHref={readerClose} focus={focus} bare />
         </Drawer>
+      ) : closeDecided ? (
+        <ReplaceUrl href={closeDecided} />
       ) : panelRef ? (
         <PanelDrawer
           panel={panelRef}
@@ -240,6 +264,8 @@ export default async function KurasiItem({
           search={cari}
           open={open}
           read={read}
+          readName={readName}
+          nameQuotes={nameQuotes}
           scattered={scattered}
           closeHref={at()}
         />
@@ -375,7 +401,7 @@ function mentions(item: Item, actors: Related[]): NamedPerson[] {
  * who else its coverage names, the peristiwa it belongs to and its lini cerita. Each heading's
  * action opens that data's own form in the drawer.
  */
-function Relasi({ item, actors, open }: { item: Item; actors: Related[]; open: Open }) {
+function Relasi({ item, actors, open, decided }: { item: Item; actors: Related[]; open: Open; decided: DecidedName | null }) {
   const isRecord = item.kind === "record";
   const named = mentions(item, actors);
   const shown = named.slice(0, MENTIONS_SHOWN);
@@ -412,6 +438,11 @@ function Relasi({ item, actors, open }: { item: Item; actors: Related[]; open: O
         label={`${isRecord ? "Nama di liputan" : "Tokoh terkait"} · ${named.length}`}
         action={named.length > shown.length ? <TextLink href={open("disebut")} tone="muted">semua</TextLink> : undefined}
       >
+        {decided ? (
+          <p role="status" style={{ fontSize: 13, margin: 0, padding: "8px 12px", background: "#e4efe6", color: ACCEPT, borderRadius: 4 }}>
+            ✓ {decided.name} {decided.verdict === "alias" && decided.figure ? `disamakan dengan ${decided.figure}` : decided.verdict === "promote" ? `dijadikan tokoh${decided.figure ? `: ${decided.figure}` : ""}` : decided.verdict === "reject" ? "ditolak, bukan tokoh" : "sudah diputus"}.
+          </p>
+        ) : null}
         {named.length === 0 ? <div style={{ fontSize: 13, color: MUTED }}>Tidak ada nama lain yang dikenali.</div> : (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {shown.map((p) =>
@@ -502,10 +533,82 @@ function RelationRow({ title, sub, href, verdict, action, pair }: {
   );
 }
 
+type DecidedName = NonNullable<Awaited<ReturnType<typeof getDecidedName>>>;
+
+/**
+ * Where a new name turns up in the coverage: the sentence from each article,
+ * the name marked, and a link that opens the article at that paragraph. The
+ * sentence is usually enough to tell a person from half an office.
+ */
+function Sightings({ person: p, readName }: { person: NamedPerson; readName: (article: string, slug: string) => string }) {
+  const found = p.found ?? [];
+  return (
+    <div style={{ display: "grid", gap: 10 }}>
+      <span style={groupLabel}>Di liputan · {p.articles} artikel</span>
+      {found.length === 0 ? (
+        <p style={{ fontSize: 13, color: MUTED, margin: 0 }}>
+          Kalimatnya tidak ada di teks artikel yang disimpan; nama ini datang dari antrean Nama baru.
+        </p>
+      ) : found.map((f) => (
+        <div key={f.article} style={{ borderLeft: `3px solid ${RULE}`, paddingLeft: 10 }}>
+          <p style={{ fontSize: 13.5, lineHeight: 1.55, color: "var(--color-mud)", margin: 0, overflowWrap: "anywhere" }}>
+            {marked(f.sentence, p.name)}
+          </p>
+          <span style={{ fontSize: 12, color: MUTED }}>
+            {f.source} · <Link href={readName(f.article, p.id)} scroll={false} style={{ color: "var(--color-clay)", fontWeight: 600 }}>baca beritanya</Link>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * What the name has been quoted saying, across the coverage. A person who is
+ * quoted is worth tracking; a name never quoted can usually be let go.
+ */
+function NameQuotes({ name, found }: { name: string; found: Awaited<ReturnType<typeof getNameQuotes>> | null }) {
+  if (!found) return null;
+  return (
+    <div style={{ display: "grid", gap: 10 }}>
+      <span style={groupLabel}>Kutipan atas nama ini · {found.total}{found.capped ? "+" : ""}</span>
+      {found.total === 0 ? (
+        <p style={{ fontSize: 13, color: MUTED, margin: 0 }}>
+          Belum ada kutipan atas nama ini di liputan yang tersimpan.
+        </p>
+      ) : found.quotes.map((q, i) => (
+        <figure key={i} style={{ margin: 0, borderLeft: `3px solid ${RULE}`, paddingLeft: 10 }}>
+          <blockquote style={{ margin: 0, fontFamily: "var(--font-serif)", fontSize: 14.5, lineHeight: 1.5, color: INK, overflowWrap: "anywhere" }}>
+            “{q.quote.length > 280 ? `${q.quote.slice(0, 280).trim()}…` : q.quote}”
+          </blockquote>
+          <figcaption style={{ fontSize: 12, color: MUTED, marginTop: 4 }}>
+            — {marked(q.speaker, name)} · {day(q.event_date)} · <Link href={`/kurasi/${q.event_id}`} style={{ color: MUTED }}>{q.title ?? `#${q.event_id}`}</Link>
+          </figcaption>
+        </figure>
+      ))}
+    </div>
+  );
+}
+
+/** The sentence with the name marked where it stands. */
+function marked(text: string, name: string): React.ReactNode {
+  const at = text.indexOf(name);
+  if (at < 0) return text;
+  return (
+    <>
+      {text.slice(0, at)}
+      <strong style={{ background: "#f3e6c9", color: INK }}>{name}</strong>
+      {text.slice(at + name.length)}
+    </>
+  );
+}
+
 /** The drawer's content for each ?panel=. */
-function PanelDrawer({ panel, item, actors, figures, peek, candidates, search, open, read, scattered, closeHref }: {
+function PanelDrawer({ panel, item, actors, figures, peek, candidates, search, open, read, readName, nameQuotes, scattered, closeHref }: {
   panel: PanelRef;
   read: (article: string) => string;
+  readName: (article: string, slug: string) => string;
+  nameQuotes: Awaited<ReturnType<typeof getNameQuotes>> | null;
   scattered: boolean;
   item: Item;
   actors: Related[];
@@ -550,16 +653,17 @@ function PanelDrawer({ panel, item, actors, figures, peek, candidates, search, o
       if (!p) return missing;
       return (
         <Drawer crumb={<>{here} › Nama baru</>} title={p.name} closeHref={closeHref}>
-          <p style={{ fontSize: 13.5, color: "var(--color-mud)", margin: 0, lineHeight: 1.55 }}>
-            Ditemukan pipeline di {p.articles} artikel {isRecord ? "catatan" : "peristiwa"} ini. Jadikan tokoh, samakan dengan tokoh yang ada, atau tolak.
-          </p>
-          <CandidateRow person={p} figures={figures} open={open} />
+          <Sightings person={p} readName={readName} />
+          <NameQuotes name={p.name} found={nameQuotes} />
+          {/* Most new names are not people ("Diperbaharui", half an office):
+              the sentence says so at once, so the no sits right under it. */}
           {p.verdict ? null : (
             <form action={decide}>
               <Hidden fields={{ slug: p.id, verdict: "reject" }} />
               <button type="submit" style={{ ...button("quiet"), color: "var(--color-clay)" }}>Tolak, bukan tokoh</button>
             </form>
           )}
+          <CandidateRow person={p} figures={figures} open={open} />
         </Drawer>
       );
     }

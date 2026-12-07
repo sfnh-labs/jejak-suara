@@ -143,6 +143,38 @@ def _ollama_chat(messages: list[dict]) -> dict:
         ) from e
 
 
+_CITE_RE = re.compile(r"\s*\[Sumber[^\]]*\]")
+
+
+def merge_repeated_bullets(text: str) -> str:
+    """One bullet per fact.
+
+    Given near-identical articles the model writes the same line once per
+    source ("- … pesan rahasia [Sumber 1]", "- … [Sumber 2]"). The repeats fold
+    into the first, their citations appended to it; other lines are untouched.
+    """
+    out: list[str] = []
+    seen: dict[str, int] = {}
+    for line in text.splitlines():
+        m = re.match(r"^(\s*[-*•]\s+)(.*)$", line)
+        if not m:
+            out.append(line)
+            continue
+        body = m.group(2)
+        key = " ".join(_CITE_RE.sub("", body).rstrip(" .").split()).lower()
+        cites = [c.strip() for c in _CITE_RE.findall(body)]
+        if key and key in seen:
+            i = seen[key]
+            have = _CITE_RE.findall(out[i])
+            extra = [c for c in cites if c not in [h.strip() for h in have]]
+            if extra:
+                out[i] = out[i].rstrip() + " " + " ".join(extra)
+            continue
+        seen[key] = len(out)
+        out.append(line)
+    return "\n".join(out)
+
+
 def _format_articles(articles: list[sqlite3.Row]) -> str:
     """Format articles as numbered text blocks for Ollama."""
     blocks = []
@@ -437,6 +469,7 @@ def summarize_ollama(
     result = _ollama_chat(messages)
     raw = result.get("message", {}).get("content", "").strip()
     title, text = _split_title(raw)
+    text = merge_repeated_bullets(text)
     category = _extract_category(raw)
 
     citations: list[dict] = []
