@@ -5,7 +5,9 @@ import {
   type CandidateFilter,
   type CandidateRow,
 } from "@/lib/candidates";
+import { getOrgChoices } from "@/lib/curation";
 import { AcceptCandidateForm } from "../AcceptCandidateForm";
+import { OrgOptions } from "../FigureEdit";
 import { annotate, decide, rejectMany } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -59,13 +61,16 @@ export default async function KandidatTokoh({
   const filter: CandidateFilter =
     raw === "promote" || raw === "reject" || raw === "all" ? raw : "undecided";
 
-  const [rows, counts] = await Promise.all([
+  const [rows, counts, orgs] = await Promise.all([
     getCandidates(filter),
     getCandidateCounts(),
+    // "Jadikan tokoh" here picks offices' organisations from the known ones.
+    getOrgChoices(),
   ]);
 
   return (
     <div style={{ minHeight: "100vh" }}>
+      <OrgOptions orgs={orgs} />
       <div className="container-page" style={{ maxWidth: 1180 }}>
         <header style={{ padding: "28px 0 18px" }}>
           <h1

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { MUTED, RULE, SURFACE, input } from "./ui";
 
 type Org = { name: string; short: string; uses: number };
@@ -55,6 +55,12 @@ export function OrgPicker({ listId, defaultValue, placeholder }: { listId: strin
   const box = useRef<HTMLInputElement>(null);
   const listboxId = useId();
 
+  // A row that opens with an organisation reads the list once the page is up,
+  // to know whether it has a short name yet (the box below asks for one).
+  useEffect(() => {
+    if (defaultValue) setAll(registry(listId));
+  }, [defaultValue, listId]);
+
   const orgs = all ?? [];
   const load = () => {
     if (!all) setAll(registry(listId));
@@ -77,11 +83,12 @@ export function OrgPicker({ listId, defaultValue, placeholder }: { listId: strin
   };
 
   if (picked) {
-    const known = orgs.find((o) => key(o.name) === key(picked.name));
+    const known = all?.find((o) => key(o.name) === key(picked.name));
     return (
+      <div style={{ display: "grid", gap: 6 }}>
       <div style={{ ...input, width: "100%", display: "flex", alignItems: "center", gap: 8, ...(picked.fresh ? { borderStyle: "dashed", borderColor: "var(--color-clay)" } : {}) }}>
         <input type="hidden" name="pos_org" value={picked.name} />
-        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, lineHeight: 1.35, overflowWrap: "anywhere" }}>
           {picked.name}
           <span style={{ color: picked.fresh ? "var(--color-clay)" : MUTED, fontSize: 11.5 }}>
             {picked.fresh ? " · lembaga baru" : known?.short ? ` · ${known.short}` : ""}
@@ -101,11 +108,22 @@ export function OrgPicker({ listId, defaultValue, placeholder }: { listId: strin
           Ganti
         </button>
       </div>
+      {/* One pos_org_short per row, like pos_org, so the columns stay aligned. */}
+      {!all || known?.short ? (
+        <input type="hidden" name="pos_org_short" value="" />
+      ) : (
+        <label style={{ fontSize: 11, fontWeight: 700, color: MUTED, display: "grid", gap: 3 }}>
+          Singkatan lembaga (boleh kosong)
+          <input name="pos_org_short" maxLength={60} placeholder="mis. KPK, Kemenko PM" autoComplete="off" style={{ ...input, width: "100%", fontWeight: 400 }} />
+        </label>
+      )}
+      </div>
     );
   }
 
   return (
     <div style={{ position: "relative", display: "grid" }}>
+      <input type="hidden" name="pos_org_short" value="" />
       <input
         ref={box}
         name="pos_org"

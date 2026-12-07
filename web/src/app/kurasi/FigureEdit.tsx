@@ -2,7 +2,7 @@ import Link from "next/link";
 import { likelyDuplicates, positionLine, type FigureOption, type FigureRef, type NamedPerson, type OrgChoice, type Position, type Profile } from "@/lib/curation";
 import { decide } from "./kandidat/actions";
 import { AcceptCandidateForm } from "./AcceptCandidateForm";
-import { OrgPicker } from "./OrgPicker";
+import { ORG_LIST, PositionRow } from "./PositionRow";
 import { editFigure, mergeFigures, notAPerson } from "./actions";
 import { Hidden, Pill, TextLink, type PillTone } from "./kit";
 import { INK, MUTED, RULE, SURFACE, button, input, label } from "./ui";
@@ -238,38 +238,7 @@ function FactRow({ a, b, style, hint }: { a: [string, string, string]; b: [strin
   );
 }
 
-function PositionRow({ position: p, index, filled }: { position: Position; index: number; filled: boolean }) {
-  const main = index === 0;
-  const field = { fontSize: 11, fontWeight: 700, color: MUTED, display: "grid", gap: 3 } as const;
-  return (
-    <div
-      style={{
-        display: "grid", gap: 8, padding: "10px 12px", background: SURFACE,
-        border: main ? "1.5px solid var(--color-ink)" : `1px ${filled ? "solid" : "dashed"} ${filled ? RULE : "var(--color-parchment-dark)"}`,
-      }}
-    >
-      <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: main ? "var(--color-clay)" : MUTED }}>
-        {main ? "Jabatan utama" : filled ? `Jabatan ${index + 1}` : "Tambah jabatan"}
-      </div>
-      <div style={{ display: "grid", gap: 8, gridTemplateColumns: "minmax(160px, 2fr) minmax(110px, 1fr)" }}>
-        <label style={field}>
-          Jabatan
-          <input name="pos_role" defaultValue={p.role} placeholder={main ? "mis. Ketua" : ""} style={{ ...input, width: "100%", fontWeight: main ? 600 : 400 }} />
-        </label>
-        <label style={field}>
-          Periode
-          <input name="pos_period" defaultValue={p.period} placeholder={main ? "2024–sekarang" : ""} style={{ ...input, width: "100%" }} />
-        </label>
-      </div>
-      <div style={field}>
-        <span>Lembaga / organisasi</span>
-        <OrgPicker listId={ORG_LIST} defaultValue={p.org} placeholder={main ? "Cari lembaga, mis. MPR atau Kabinet Merah Putih" : undefined} />
-      </div>
-    </div>
-  );
-}
-
-export const ORG_LIST = "org-options";
+export { ORG_LIST };
 
 /**
  * Every known organisation once per page (lib/curation getOrgChoices), for

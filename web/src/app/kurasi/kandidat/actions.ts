@@ -7,7 +7,7 @@ import {
   setCandidateNote,
   setCandidateVerdict,
 } from "@/lib/candidates";
-import { positionTitle, type Position } from "@/lib/curation";
+import { positionTitle, rememberOrgShortNames, type Position } from "@/lib/curation";
 
 /**
  * Record a decision on one discovered name.
@@ -55,6 +55,8 @@ export async function decide(formData: FormData): Promise<void> {
     .map((role, i) => ({ role, org: orgs[i] ?? "", period: periods[i] ?? "" }))
     .filter((p) => p.role || p.org);
   if (positions.length > 20) throw new Error("too many positions");
+  const shorts = column("pos_org_short");
+  await rememberOrgShortNames(orgs.map((o, i) => ({ org: o, short: shorts[i] ?? "" })));
   const curatedRole = positions.length
     ? positionTitle(positions[0])
     : String(formData.get("curated_role") ?? "").trim();
