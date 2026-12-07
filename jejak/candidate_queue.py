@@ -7,7 +7,9 @@ stays even once it drops below the bar.
 """
 from __future__ import annotations
 
+import html
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 
@@ -30,6 +32,16 @@ EVIDENCE_SQL = """
 """
 
 
+# Some outlets' bodies arrive with markup left in (an <img> with its src, an
+# <a>); read raw, the context shows the tag and its URL instead of the sentence.
+TAG = re.compile(r"<[^>]*>")
+
+
+def as_text(text: str) -> str:
+    """Markup dropped, entities decoded: what a reader of the article sees."""
+    return html.unescape(TAG.sub(" ", text))
+
+
 def mention_context(name: str, *texts: str | None, window: int = 130) -> str | None:
     """The sentence fragment a candidate's name was found in.
 
@@ -40,6 +52,7 @@ def mention_context(name: str, *texts: str | None, window: int = 130) -> str | N
     for text in texts:
         if not text:
             continue
+        text = as_text(text)
         pos = text.lower().find(name.lower())
         if pos < 0:
             continue

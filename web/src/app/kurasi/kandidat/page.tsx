@@ -220,7 +220,7 @@ function CandidateItem({ row: r }: { row: CandidateRow }) {
           // The sentence that produced the name — usually enough on its own:
           // "Jaksa Agung ST Burhanuddin" says at once that "Agung" is half an
           // office.
-          <p style={{ fontSize: 13.5, lineHeight: 1.55, color: "var(--color-mud)", margin: "4px 0 8px", borderLeft: `3px solid ${RULE}`, paddingLeft: 10 }}>
+          <p style={{ fontSize: 13.5, lineHeight: 1.55, color: "var(--color-mud)", margin: "4px 0 8px", borderLeft: `3px solid ${RULE}`, paddingLeft: 10, overflowWrap: "anywhere" }}>
             {highlight(context, r.name)}
           </p>
         ) : null}

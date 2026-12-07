@@ -283,9 +283,9 @@ export function Drawer({ crumb, title, closeHref, width = 560, aside, children }
 }
 
 /** A row in a list: the whole row is the link, tinted on hover like the site's source rows. */
-export function RowLink({ href, first, children }: { href: string; first: boolean; children: React.ReactNode }) {
+export function RowLink({ href, first, className, children }: { href: string; first: boolean; className?: string; children: React.ReactNode }) {
   return (
-    <Link href={href} className="source-row" style={{ gap: 14, padding: "13px 8px", borderTop: first ? "none" : `1px solid ${RULE}`, borderRadius: 0, color: INK }}>
+    <Link href={href} className={className ? `source-row ${className}` : "source-row"} style={{ gap: 14, padding: "13px 8px", borderTop: first ? "none" : `1px solid ${RULE}`, borderRadius: 0, color: INK }}>
       {children}
     </Link>
   );
