@@ -165,7 +165,7 @@ function QueueItem({ row: r, first, points }: { row: QueueRow; first: boolean; p
       : null,
   ].filter(Boolean);
   return (
-    <RowLink href={`/kurasi/${r.event_id}`} first={first}>
+    <RowLink href={`/kurasi/${r.event_id}`} first={first} className="queue-row">
       {r.kind === "peristiwa" ? <EventThumb eventId={r.event_id} title={r.title} /> : null}
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: 15, fontWeight: 600, lineHeight: 1.35 }}>{r.title ?? `(tanpa judul) #${r.event_id}`}</span>
@@ -174,8 +174,10 @@ function QueueItem({ row: r, first, points }: { row: QueueRow; first: boolean; p
           {notes.length ? <span style={{ color: "#7a5a12" }}> · {notes.join(" · ")}</span> : null}
         </span>
       </span>
-      {points > 0 ? <span style={{ fontSize: 12, fontWeight: 600, color: "#7a5a12", whiteSpace: "nowrap" }}>{points} poin</span> : null}
-      <Pill tone={tone}>{label}</Pill>
+      <span className="queue-row-meta" style={{ display: "flex", gap: 12, alignItems: "center" }}>
+        {points > 0 ? <span style={{ fontSize: 12, fontWeight: 600, color: "#7a5a12", whiteSpace: "nowrap" }}>{points} poin</span> : null}
+        <Pill tone={tone}>{label}</Pill>
+      </span>
     </RowLink>
   );
 }

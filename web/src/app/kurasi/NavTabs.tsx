@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 
 export interface Tab {
   href: string;
@@ -13,11 +14,32 @@ export interface Tab {
 
 /**
  * The site's nav strip, with the curation tabs in place of the site's links.
- * A client component only to know which tab is current: the layout that
- * renders it does not get the path.
+ * A client component to know which tab is current (the layout that renders
+ * it does not get the path), and, where the tabs are wider than the screen,
+ * to scroll the current one into view and fade the edge while more follow.
  */
 export function NavTabs({ tabs, extra }: { tabs: Tab[]; extra?: Tab[] }) {
   const path = usePathname();
+  const strip = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = strip.current;
+    if (!el) return;
+    const on = el.querySelector<HTMLElement>('[aria-current="page"]');
+    if (on) {
+      const box = el.getBoundingClientRect();
+      const tab = on.getBoundingClientRect();
+      if (tab.left < box.left || tab.right > box.right) el.scrollLeft += tab.left - box.left - 16;
+    }
+    const check = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    check();
+    el.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check);
+    return () => {
+      el.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+    };
+  }, [path]);
   // The longest prefix wins, so /kurasi/tokoh is Tokoh and not Antrean.
   const all = [...tabs, ...(extra ?? [])];
   const best = all
@@ -31,9 +53,9 @@ export function NavTabs({ tabs, extra }: { tabs: Tab[]; extra?: Tab[] }) {
     </Link>
   );
   return (
-    <div className="nav-strip">
-      <div className="nav-strip-inner">
-        <nav aria-label="Kurasi" className="nav-links" style={{ overflowX: "auto", maxWidth: "100%" }}>
+    <div className="nav-strip kurasi-nav" data-more={more ? "" : undefined}>
+      <div className="nav-strip-inner" ref={strip}>
+        <nav aria-label="Kurasi" className="nav-links">
           {tabs.map(item)}
         </nav>
         {extra?.length ? <nav aria-label="Lainnya" className="nav-links">{extra.map(item)}</nav> : null}

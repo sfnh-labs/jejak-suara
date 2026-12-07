@@ -1150,4 +1150,24 @@
     .kurasi-progress::after { animation: none; width: 100%; opacity: 0.6; }
     [data-pending]::after { animation: none; }
   }
+
+  /* /kurasi on a phone. The tabs are one row that scrolls sideways (the
+     right edge fades while there is more), and what sticks on a desk screen
+     stops sticking, so the reading space is not spent on headers. */
+  .kurasi-nav .nav-strip-inner { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .kurasi-nav .nav-strip-inner::-webkit-scrollbar { display: none; }
+  .kurasi-nav .nav-links { flex: none; }
+  .kurasi-nav[data-more] .nav-strip-inner { mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
+  @media (max-width: 900px) {
+    .peristiwa-list { position: static !important; max-height: 45vh !important; }
+  }
+  @media (max-width: 760px) {
+    .verdict-bar { position: static !important; }
+  }
+  @media (max-width: 600px) {
+    .queue-row { flex-wrap: wrap; }
+    .queue-row-meta { flex-basis: 100%; padding-left: 0; }
+    .point-row { grid-template-columns: minmax(0, 1fr) !important; }
+    .point-row > button { justify-self: start; }
+  }
 }

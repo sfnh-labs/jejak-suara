@@ -752,6 +752,8 @@ function AddRelated({ item, actors, figures }: { item: Item; actors: Related[]; 
 /**
  * The decision, kept in view while the sections below are read: sticky, so
  * "Tayang" or "Turunkan" is one click away from wherever the evidence is.
+ * On a phone it scrolls away with the page (globals.css, .verdict-bar):
+ * there it would cover a third of the screen.
  *
  * "Turunkan" opens a reason picker rather than acting at once: the reasons
  * are what the pipeline's suggester learns from (jejak/curation_suggest.py),
@@ -783,6 +785,7 @@ function VerdictBar({
   return (
     <div
       id="keputusan"
+      className="verdict-bar"
       style={{
         position: "sticky", top: "var(--strip-h)", zIndex: 15, background: "var(--color-callout)", border: `1px solid ${RULE}`,
         borderLeft: "3px solid var(--color-clay)", padding: "10px 14px", margin: "-8px 0 0",

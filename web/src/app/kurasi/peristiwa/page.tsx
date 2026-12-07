@@ -53,7 +53,7 @@ export default async function PeristiwaPage({ searchParams }: { searchParams: Pr
       <PageHead
         crumb="Kurasi · Peristiwa"
         title="Peristiwa."
-        lede="Kejadian lintas tokoh. Pilih peristiwa di kiri; konfirmasi catatan di dalamnya di panel kanan."
+        lede="Kejadian lintas tokoh. Pilih sebuah peristiwa, lalu konfirmasi catatan di dalamnya."
         actions={<SearchBox action="/kurasi/peristiwa" q={q} placeholder="Cari judul peristiwa…" label="Cari judul peristiwa" keep={filter !== "semua" ? { filter } : undefined} />}
       />
       <div className="dir-filter">
@@ -65,7 +65,7 @@ export default async function PeristiwaPage({ searchParams }: { searchParams: Pr
       </div>
 
       <div style={{ display: "flex", flexWrap: "wrap", columnGap: 44, rowGap: 24, alignItems: "flex-start" }}>
-        <nav aria-label="Daftar peristiwa" style={{ flex: "1 1 300px", minWidth: 0, borderTop: `3px double ${INK}`, maxHeight: "calc(100vh - var(--strip-h) - 40px)", overflowY: "auto", position: "sticky", top: "calc(var(--strip-h) + 16px)" }}>
+        <nav aria-label="Daftar peristiwa" className="peristiwa-list" style={{ flex: "1 1 300px", minWidth: 0, borderTop: `3px double ${INK}`, maxHeight: "calc(100vh - var(--strip-h) - 40px)", overflowY: "auto", position: "sticky", top: "calc(var(--strip-h) + 16px)" }}>
           {list.length === 0 ? <p style={{ fontSize: 13.5, color: MUTED, padding: 16, margin: 0 }}>Tidak ada peristiwa pada saringan ini.</p> : null}
           {list.map((p, i) => {
             const on = p.event_id === selected?.event_id;
@@ -86,7 +86,7 @@ export default async function PeristiwaPage({ searchParams }: { searchParams: Pr
 
         <section aria-label="Peristiwa terpilih" style={{ flex: "999 1 560px", minWidth: 0, borderTop: `3px double ${INK}` }}>
           {!selected ? (
-            <p style={{ fontSize: 13.5, color: MUTED, padding: 20, margin: 0 }}>Pilih peristiwa di kiri.</p>
+            <p style={{ fontSize: 13.5, color: MUTED, padding: 20, margin: 0 }}>Pilih sebuah peristiwa.</p>
           ) : (
             <Selected item={selected} image={image} />
           )}

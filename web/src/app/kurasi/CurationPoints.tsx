@@ -365,7 +365,7 @@ function SpeakerChoice({ point: p, figures, listId, open }: { point: Point; figu
 
       <div style={{ marginTop: 4 }}>
         {guess ? (
-          <form action={answerCurationPoint} style={row}>
+          <form action={answerCurationPoint} className="point-row" style={row}>
             <PointHidden id={p.id} answer="ya" />
             <span>
               {who(guess.name, guess.role)}{" "}
@@ -377,7 +377,7 @@ function SpeakerChoice({ point: p, figures, listId, open }: { point: Point; figu
         ) : null}
 
         {others.map((c) => (
-          <form key={c.id} action={answerCurationPoint} style={row}>
+          <form key={c.id} action={answerCurationPoint} className="point-row" style={row}>
             <PointHidden id={p.id} answer="koreksi" />
             <input type="hidden" name="figure_id" value={c.id} />
             <span>
@@ -389,7 +389,7 @@ function SpeakerChoice({ point: p, figures, listId, open }: { point: Point; figu
           </form>
         ))}
 
-        <form action={answerCurationPoint} style={row}>
+        <form action={answerCurationPoint} className="point-row" style={row}>
           <PointHidden id={p.id} answer="koreksi" />
           <span style={{ display: "grid", gap: 6 }}>
             <span style={{ fontSize: 13, fontWeight: 700, color: INK }}>Tokoh lain yang sudah dilacak</span>
@@ -399,7 +399,7 @@ function SpeakerChoice({ point: p, figures, listId, open }: { point: Point; figu
           {saves(<>Disimpan: {quotes} ditulis atas nama tokoh yang kamu pilih{later}.</>)}
         </form>
 
-        <form action={answerCurationPoint} style={row}>
+        <form action={answerCurationPoint} className="point-row" style={row}>
           <PointHidden id={p.id} answer="koreksi" />
           <span style={{ display: "grid", gap: 6 }}>
             <span style={{ fontSize: 13, fontWeight: 700, color: INK }}>Tokoh baru, belum dilacak</span>
@@ -413,7 +413,7 @@ function SpeakerChoice({ point: p, figures, listId, open }: { point: Point; figu
           {saves(<>Disimpan: tokoh baru dibuat di daftar Tokoh (lengkapi CV-nya nanti), lalu {quotes} ditulis atas namanya{later}. Tulis nama lengkap, bukan “{x.speaker}” saja.</>)}
         </form>
 
-        <form action={answerCurationPoint} style={row}>
+        <form action={answerCurationPoint} className="point-row" style={row}>
           <PointHidden id={p.id} answer={guess ? "koreksi" : "ya"} />
           {guess ? <input type="hidden" name="figure_id" value={NOT_TRACKED} /> : null}
           <span style={{ fontSize: 13, fontWeight: 700, color: INK }}>Bukan tokoh yang dilacak <span style={{ fontWeight: 400, color: MUTED }}>· warga, wartawan, juru bicara tanpa nama</span></span>
@@ -422,7 +422,7 @@ function SpeakerChoice({ point: p, figures, listId, open }: { point: Point; figu
         </form>
 
         {guess ? (
-          <form action={answerCurationPoint} style={row}>
+          <form action={answerCurationPoint} className="point-row" style={row}>
             <PointHidden id={p.id} answer="bukan" />
             <span style={{ fontSize: 13, fontWeight: 700, color: INK }}>Bukan {guess.name}, tapi belum tahu siapa</span>
             {pick("Bukan dia")}
