@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   canonicalOrg,
+  rememberOrgShortNames,
   getOrgChoices,
   isLinkVerdict,
   isReasonCode,
@@ -169,6 +170,8 @@ export async function editFigure(formData: FormData): Promise<void> {
     .map((role, i) => ({ role, org: canonicalOrg(orgs[i] ?? "", known), period: periods[i] ?? "" }))
     .filter((p) => p.role || p.org);
   if (positions.length > 20) throw new Error("too many positions");
+  const shorts = column("pos_org_short", 60);
+  await rememberOrgShortNames(orgs.map((o, i) => ({ org: canonicalOrg(o, known), short: shorts[i] ?? "" })));
   const role = positions.length > 0 ? positionTitle(positions[0]) : null;
 
   // One alias per line, or separated by "|" as on the candidate page. The

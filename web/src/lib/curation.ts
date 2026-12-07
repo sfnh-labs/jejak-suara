@@ -2060,6 +2060,30 @@ export async function saveOrganization(
   }
 }
 
+/**
+ * Short names typed beside an office's organisation ("KPK", "Kemenko PM"):
+ * kept in the organisation list, which is added to when the organisation is
+ * not in it yet. A short name it already has is not overwritten here (that is
+ * the Organisasi page's job), and one another organisation already uses is
+ * skipped rather than failing the whole save.
+ */
+export async function rememberOrgShortNames(pairs: { org: string; short: string }[]): Promise<void> {
+  const wanted = pairs.map((p) => ({ org: p.org.trim(), short: p.short.trim().slice(0, 60) })).filter((p) => p.org && p.short);
+  if (!wanted.length) return;
+  await ensureOrganizations();
+  for (const { org, short } of wanted) {
+    const row = await queryOne<{ id: number; short_name: string | null; aliases: string | null; kind: string | null }>(
+      `SELECT id, short_name, aliases, kind FROM organizations WHERE name = ? COLLATE NOCASE`, [org]
+    );
+    if (row?.short_name) continue;
+    try {
+      await saveOrganization(row ? row.id : null, org, short, row ? parseAliases(row.aliases) : [], row?.kind ?? null);
+    } catch (e) {
+      if (!(e instanceof Error) || !e.message.startsWith("already used by")) throw e;
+    }
+  }
+}
+
 export async function deleteOrganization(id: number): Promise<void> {
   await ensureOrganizations();
   await lrun(`DELETE FROM organizations WHERE id = ?`, [id]);

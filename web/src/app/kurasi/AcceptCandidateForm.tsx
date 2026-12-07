@@ -1,4 +1,5 @@
 import { decide } from "./kandidat/actions";
+import { PositionRow } from "./PositionRow";
 import { MUTED, button, input, label } from "./ui";
 
 /** The pipeline's slugify (jejak/mentions.py), to show the address an empty
@@ -31,7 +32,6 @@ export function AcceptCandidateForm({ slug, name, role, withReject = true }: {
   // The same rows the figure editor takes (pos_role/pos_org/pos_period): the
   // first, pre-filled with what the coverage called them, is the main office.
   const rows = [role ?? "", "", ""];
-  const head = { fontSize: 11, color: MUTED } as const;
   return (
     <form action={decide} style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", alignItems: "end" }}>
       <input type="hidden" name="slug" value={slug} />
@@ -59,16 +59,13 @@ export function AcceptCandidateForm({ slug, name, role, withReject = true }: {
           />
         </span>
       </label>
-      <fieldset style={{ gridColumn: "1 / -1", border: "none", margin: 0, padding: 0, minWidth: 0 }}>
-        <legend style={{ ...label, padding: 0, marginBottom: 6 }}>
-          Jabatan. Baris pertama jabatan utama, tampil di bawah nama; kosongkan baris yang tak terpakai.
+      <fieldset style={{ gridColumn: "1 / -1", border: "none", margin: 0, padding: 0, minWidth: 0, display: "grid", gap: 10 }}>
+        <legend style={{ ...label, padding: 0, marginBottom: 8 }}>
+          Jabatan. Yang pertama adalah jabatan utama, tampil di bawah nama; kosongkan yang tak terpakai.
         </legend>
-        <div style={{ display: "grid", gap: 6, gridTemplateColumns: "minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1.2fr)" }}>
-          <span style={head}>Jabatan</span><span style={head}>Lembaga</span><span style={head}>Periode</span>
-          {rows.map((r, i) => (
-            <PositionCells key={i} role={r} main={i === 0} />
-          ))}
-        </div>
+        {rows.map((r, i) => (
+          <PositionRow key={i} position={{ role: r, org: "", period: "" }} index={i} filled={i === 0} />
+        ))}
       </fieldset>
       <label style={{ ...label, gridColumn: "1 / -1" }}>
         Alias, dipisah dengan |. Ejaan dari liputan sudah diisikan; hapus jika terlalu umum.
@@ -89,16 +86,5 @@ export function AcceptCandidateForm({ slug, name, role, withReject = true }: {
         ) : null}
       </div>
     </form>
-  );
-}
-
-function PositionCells({ role, main }: { role: string; main: boolean }) {
-  const cell = { ...input, width: "100%", fontWeight: main ? 600 : 400 };
-  return (
-    <>
-      <input name="pos_role" defaultValue={role} placeholder={main ? "mis. Ketua" : ""} style={cell} aria-label="Jabatan" />
-      <input name="pos_org" placeholder={main ? "mis. MPR RI" : ""} style={cell} aria-label="Lembaga" />
-      <input name="pos_period" placeholder={main ? "2024–sekarang" : ""} style={cell} aria-label="Periode" />
-    </>
   );
 }
