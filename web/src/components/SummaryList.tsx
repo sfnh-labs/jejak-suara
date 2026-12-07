@@ -175,7 +175,29 @@ export function withoutTitleRepeats(
 export function toBullets(summary: string): string[] {
   const lines = contentLines(summary);
   if (!lines.some((l) => MARKER.test(l))) return [];
-  return lines.map((l) => l.replace(MARKER, "").trim()).filter(Boolean);
+  return mergeRepeats(lines.map((l) => l.replace(MARKER, "").trim()).filter(Boolean));
+}
+
+/**
+ * One bullet per fact. Given near-identical articles, the model writes the
+ * same line once per source ("… pesan rahasia [Sumber 1]", "… [Sumber 2]");
+ * the repeats fold into the first, their citations added to it.
+ */
+function mergeRepeats(bullets: string[]): string[] {
+  const cites = /\s*\[\s*Sumber[^\]]*\]/gi;
+  const key = (b: string) => b.replace(cites, "").replace(/[\s.]+$/, "").replace(/\s+/g, " ").toLowerCase();
+  const out: { key: string; text: string; cites: string[] }[] = [];
+  for (const b of bullets) {
+    const k = key(b);
+    const found = b.match(cites)?.map((c) => c.trim()) ?? [];
+    const seen = out.find((o) => o.key === k);
+    if (seen) {
+      for (const c of found) if (!seen.cites.includes(c)) seen.cites.push(c);
+      continue;
+    }
+    out.push({ key: k, text: b.replace(cites, "").replace(/\s+$/, ""), cites: found });
+  }
+  return out.map((o) => (o.cites.length ? `${o.text} ${o.cites.join(" ")}` : o.text));
 }
 
 // The model cites as "[Sumber 1], [Sumber 2]", which at three citations is

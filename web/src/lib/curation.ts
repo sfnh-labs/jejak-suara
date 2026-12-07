@@ -383,6 +383,41 @@ export interface NamedPerson {
   profile?: Profile;
   cv_checked_at?: string | null;
   active?: boolean;
+  /** Candidates only: where the coverage names them, one sentence per article. */
+  found?: NameSighting[];
+}
+
+/** A new name in one of the event's articles: the sentence, and its paragraph to open the reader at. */
+export interface NameSighting {
+  article: string;
+  source: string;
+  title: string | null;
+  sentence: string;
+  paragraph: string;
+}
+
+const SIGHTINGS_SHOWN = 5;
+
+/**
+ * The sentence a new name sits in, from an article's text: markup some
+ * outlets leave in the body dropped, cut to the paragraph and then the
+ * sentence, so the curator reads who the name is without opening the page.
+ */
+function sighting(text: string, name: string): { sentence: string; paragraph: string } | null {
+  const re = wordPattern(name, "");
+  const plain = text.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"');
+  for (const raw of plain.split(/\n+/)) {
+    const paragraph = raw.replace(/\s+/g, " ").trim();
+    if (!re.test(paragraph)) continue;
+    const sentences = paragraph.split(/(?<=[.!?…]["”]?)\s+(?=["“(]?\p{Lu})/u);
+    let sentence = sentences.find((x) => re.test(x)) ?? paragraph;
+    if (sentence.length > 320) {
+      const at = Math.max(0, (sentence.search(re) ?? 0) - 140);
+      sentence = `${at > 0 ? "…" : ""}${sentence.slice(at, at + 300).trim()}…`;
+    }
+    return { sentence, paragraph };
+  }
+  return null;
 }
 
 export interface LinkRow {
@@ -616,11 +651,12 @@ function candidateRecordIds(raw: string | null): number[] {
  * since capitalisation is the only thing that made them a name at all.
  */
 async function namedPeople(
-  texts: string[],
+  docs: { id: string; source: string; title: string | null; text: string; prose: string }[],
   ownerId: string | null,
   related: { figure_id: string; struck: boolean }[],
   eventId: number
 ): Promise<NamedPerson[]> {
+  const texts = docs.map((d) => d.text);
   const [figures, candidates] = await Promise.all([
     query<{
       id: string; name: string; role: string | null; aliases: string | null; positions: string | null;
@@ -692,9 +728,15 @@ async function namedPeople(
     // one the site holds text for, so that link counts even when no article
     // here spells the name.
     if (n === 0 && !candidateRecordIds(c.records).includes(eventId)) continue;
+    const found: NameSighting[] = [];
+    for (const d of docs) {
+      if (found.length >= SIGHTINGS_SHOWN) break;
+      const hit = sighting(d.prose, c.name);
+      if (hit) found.push({ article: d.id, source: d.source, title: d.title, ...hit });
+    }
     out.push({
       kind: "candidate", id: c.slug, name: c.full_name || c.name, role: c.role,
-      aliases: [], positions: [], articles: n, verdict: c.verdict,
+      aliases: [], positions: [], articles: n, verdict: c.verdict, found,
     });
   }
   return out.sort((a, b) => b.articles - a.articles || a.name.localeCompare(b.name));
@@ -741,6 +783,46 @@ async function getLinks(kind: Kind, eventId: number): Promise<LinkRow[]> {
     [eventId]
   );
   return rows.map((r) => ({ ...r, proposed: Boolean(r.proposed), evidence: parseAliases(r.evidence) }));
+}
+
+/** A quote whose speaker, as the article named them, includes a new name. */
+export interface NameQuote {
+  quote: string;
+  speaker: string;
+  event_id: number;
+  title: string | null;
+  event_date: string | null;
+}
+
+/**
+ * What a new name has been quoted saying, anywhere in the coverage: the
+ * articles name the speaker as written ("Ketua Harian Partai Gerindra",
+ * "Said"), so a name with quotes is someone who speaks for themselves, and
+ * one with none is often a place, an office or half a name.
+ */
+export async function getNameQuotes(name: string, limit = 3): Promise<{ total: number; capped: boolean; quotes: NameQuote[] }> {
+  const rows = await query<NameQuote>(
+    `SELECT q.quote, q.speaker, q.event_id, e.title, e.event_date
+       FROM event_quotes q JOIN events e ON e.id = q.event_id
+      WHERE q.speaker LIKE '%' || ?1 || '%'
+      ORDER BY COALESCE(e.event_date, '') DESC, q.id DESC
+      LIMIT 200`,
+    [name]
+  );
+  // LIKE ignores case and word edges; the name's own capitals are what made it a name.
+  const re = wordPattern(name, "");
+  const hits = rows.filter((r) => re.test(r.speaker));
+  return { total: hits.length, capped: rows.length === 200, quotes: hits.slice(0, limit) };
+}
+
+/** A name decided a moment ago, and the figure it became or joined, for the note the page shows. */
+export async function getDecidedName(slug: string): Promise<{ name: string; verdict: string; figure: string | null } | null> {
+  return queryOne<{ name: string; verdict: string; figure: string | null }>(
+    `SELECT c.name, c.verdict, COALESCE(f.name, c.full_name) AS figure
+       FROM candidate_review c LEFT JOIN figures f ON f.id = c.curated_slug
+      WHERE c.slug = ? AND c.verdict IS NOT NULL`,
+    [slug]
+  );
 }
 
 export async function getItem(eventId: number): Promise<Item | null> {
@@ -827,7 +909,10 @@ export async function getItem(eventId: number): Promise<Item | null> {
   ).values()];
 
   const texts = articles.map((a) => [a.title, a.lead, a.body].filter(Boolean).join("\n"));
-  const named = await namedPeople(texts, ev.figure_id, relatedMerged, eventId);
+  const named = await namedPeople(
+    articles.map((a, i) => ({ id: a.id, source: a.source, title: a.title, text: texts[i], prose: [a.lead, a.body].filter(Boolean).join("\n") })),
+    ev.figure_id, relatedMerged, eventId
+  );
   // A related figure stays listed even if no article spells out their name —
   // a confirmed link adds them on the record's say-so.
   for (const r of relatedMerged) {
