@@ -435,6 +435,9 @@ def cluster(conn: sqlite3.Connection) -> dict[str, int]:
             _reopen_if_summarized(conn, match_id)
 
         conn.execute("UPDATE articles SET event_id = ? WHERE id = ?", (match_id, art["id"]))
+        # An article clustered before (jejak/refile.py took it off a record
+        # to file it under someone else) brings its quotes along.
+        _move_quotes(conn, art["id"], match_id)
         stats["clustered"] += 1
 
     conn.commit()
@@ -444,6 +447,9 @@ def cluster(conn: sqlite3.Connection) -> dict[str, int]:
     stats["retitled"] = retitle_events(conn)
     stats.update(promote_peristiwa(conn))
     stats["pruned"] = prune_candidates(conn)
+    # Events refile took every article off, now that their quotes have moved.
+    from jejak import refile
+    stats["dissolved"] = refile.settle(conn)
     return stats
 
 

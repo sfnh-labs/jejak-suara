@@ -16,10 +16,9 @@ to be: the mined spelling always became an alias and the page address, so
 accepting "Hafidz" as Habib Umar made /tokoh/hafidz match every Hafidz.) A 'reject' marks the
 candidate so discovery stops offering it.
 
-Promoting only adds figures; it does not hand them any history. To do that,
-run afterwards:
-
-    python -m jejak.cli mentions --reattribute --gains-only
+Promoting only adds figures. Their history follows on the next pipeline run:
+jejak/refile.py files the articles already clustered that are theirs under
+them (the mentions stage runs it), and /kurasi/kandidat lists what moved.
 
 Requires DATABASE_URL, which is never printed.
 """
@@ -180,8 +179,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         pg.commit()
         print(f"\n{len(done)} decision/s applied and marked in Neon.")
-        print("Hand history to the new figures with:")
-        print("  python -m jejak.cli mentions --reattribute --gains-only")
+        print("Their history follows on the next pipeline run (jejak/refile.py).")
     else:
         print(f"\n{len(pending)} decision/s pending. Re-run with --apply.")
     pg.close()

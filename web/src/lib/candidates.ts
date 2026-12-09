@@ -1,4 +1,4 @@
-import { lquery as query, lrun, ltx, pipelineOp } from "./localDb";
+import { lquery as query, lrun, ltx, pipelineOp, tableExists } from "./localDb";
 
 /**
  * The figure-discovery review queue.
@@ -175,6 +175,45 @@ export async function getCandidateCounts(): Promise<Record<CandidateFilter, numb
     reject: Number(row?.reject ?? 0),
     all: Number(row?.all ?? 0),
   };
+}
+
+/**
+ * What jejak/refile.py did with a decided name's history: each article
+ * already in a record or peristiwa that the decision made the figure's, moved
+ * there or left where it was (and why). Newest first, by figure.
+ */
+export interface RefileRow {
+  article_id: string;
+  figure_id: string;
+  figure_name: string | null;
+  from_name: string | null;
+  status: "moved" | "skipped";
+  reason: string | null;
+  title: string | null;
+  at: string;
+  /** Where the article is now; null until the cluster stage has grouped it. */
+  event_id: number | null;
+}
+
+export async function getRefileLog(limit = 1000): Promise<RefileRow[]> {
+  if (!(await tableExists("refile_log"))) return [];
+  return query<RefileRow>(
+    `SELECT l.article_id, l.figure_id, f.name AS figure_name, ff.name AS from_name,
+            l.status, l.reason, l.title, l.at, a.event_id
+       FROM refile_log l
+       LEFT JOIN figures f ON f.id = l.figure_id
+       LEFT JOIN figures ff ON ff.id = l.from_figure
+       LEFT JOIN articles a ON a.id = l.article_id
+      ORDER BY l.at DESC, l.figure_id, l.status, l.title
+      LIMIT ?`,
+    [limit]
+  );
+}
+
+export async function getRefileCount(): Promise<number> {
+  if (!(await tableExists("refile_log"))) return 0;
+  const [row] = await query<{ n: number }>(`SELECT count(*) AS n FROM refile_log WHERE status = 'moved'`);
+  return Number(row?.n ?? 0);
 }
 
 /**
