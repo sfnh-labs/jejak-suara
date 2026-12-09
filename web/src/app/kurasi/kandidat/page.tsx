@@ -2,8 +2,11 @@ import Link from "next/link";
 import {
   getCandidateCounts,
   getCandidates,
+  getRefileCount,
+  getRefileLog,
   type CandidateFilter,
   type CandidateRow,
+  type RefileRow,
 } from "@/lib/candidates";
 import { getOrgChoices } from "@/lib/curation";
 import { AcceptCandidateForm } from "../AcceptCandidateForm";
@@ -58,14 +61,17 @@ export default async function KandidatTokoh({
   searchParams: Promise<{ filter?: string }>;
 }) {
   const { filter: raw } = await searchParams;
+  const moved = raw === "dipindah";
   const filter: CandidateFilter =
     raw === "promote" || raw === "reject" || raw === "all" ? raw : "undecided";
 
-  const [rows, counts, orgs] = await Promise.all([
-    getCandidates(filter),
+  const [rows, counts, orgs, refiled, refileLog] = await Promise.all([
+    moved ? Promise.resolve([]) : getCandidates(filter),
     getCandidateCounts(),
     // "Jadikan tokoh" here picks offices' organisations from the known ones.
     getOrgChoices(),
+    getRefileCount(),
+    moved ? getRefileLog() : Promise.resolve([]),
   ]);
 
   return (
@@ -101,18 +107,31 @@ export default async function KandidatTokoh({
               key={tab.key}
               href={`/kurasi/kandidat?filter=${tab.key}`}
               style={{
-                color: filter === tab.key ? INK : MUTED,
+                color: !moved && filter === tab.key ? INK : MUTED,
                 textDecoration: "none",
                 paddingBottom: 2,
-                borderBottom: `2px solid ${filter === tab.key ? "var(--color-clay)" : "transparent"}`,
+                borderBottom: `2px solid ${!moved && filter === tab.key ? "var(--color-clay)" : "transparent"}`,
               }}
             >
               {tab.label} <span style={{ color: MUTED, fontWeight: 400 }}>{counts[tab.key]}</span>
             </Link>
           ))}
+          <Link
+            href="/kurasi/kandidat?filter=dipindah"
+            style={{
+              color: moved ? INK : MUTED,
+              textDecoration: "none",
+              paddingBottom: 2,
+              borderBottom: `2px solid ${moved ? "var(--color-clay)" : "transparent"}`,
+            }}
+          >
+            Dipindah dari arsip <span style={{ color: MUTED, fontWeight: 400 }}>{refiled}</span>
+          </Link>
         </div>
 
-        {rows.length === 0 ? (
+        {moved ? (
+          <RefileList rows={refileLog} />
+        ) : rows.length === 0 ? (
           <p style={{ fontSize: 14.5, color: MUTED, padding: "24px 0 60px" }}>
             Tidak ada kandidat pada saringan ini. Jalankan{" "}
             <code>python scripts/sync_to_neon.py --push</code> kalau antrean
@@ -330,5 +349,73 @@ function CandidateItem({ row: r }: { row: CandidateRow }) {
         </details>
       </div>
     </article>
+  );
+}
+
+const SKIP_REASON: Record<string, string> = {
+  curated: "catatannya sudah kamu kurasi",
+  "not named in full": "artikelnya tidak menyebut nama lengkapnya",
+};
+
+/**
+ * What a decided name took from the archive (jejak/refile.py): the articles
+ * already in someone else's record, or in general news, that are now filed
+ * under the figure — to check — and the ones left where they were, with why.
+ */
+function RefileList({ rows }: { rows: RefileRow[] }) {
+  if (rows.length === 0) {
+    return (
+      <p style={{ fontSize: 14.5, color: MUTED, padding: "24px 0 60px", maxWidth: 620, lineHeight: 1.6 }}>
+        Belum ada yang dipindahkan. Setelah sebuah nama digabung ke tokoh atau
+        dijadikan tokoh, jalannya pipeline berikutnya memindahkan artikel lama
+        yang ternyata miliknya ke catatannya, dan daftarnya muncul di sini.
+      </p>
+    );
+  }
+  const groups = new Map<string, RefileRow[]>();
+  for (const r of rows) {
+    const list = groups.get(r.figure_id) ?? [];
+    list.push(r);
+    groups.set(r.figure_id, list);
+  }
+  return (
+    <div style={{ paddingBottom: 60, maxWidth: 820 }}>
+      <p style={{ fontSize: 14, lineHeight: 1.6, color: "var(--color-mud)", margin: "0 0 18px" }}>
+        Artikel lama yang sudah masuk catatan orang lain atau berita umum, dan
+        menurut keputusan namamu ternyata milik tokoh ini. Yang dipindah sudah
+        dikelompokkan ulang ke catatan tokoh itu; yang dilewati tetap di
+        tempatnya. Buka catatannya untuk memeriksa.
+      </p>
+      {[...groups.entries()].map(([fid, list]) => {
+        const done = list.filter((r) => r.status === "moved");
+        const left = list.filter((r) => r.status === "skipped");
+        return (
+          <details key={fid} style={{ borderTop: `1px solid ${RULE}`, padding: "12px 0" }}>
+            <summary style={{ cursor: "pointer", fontSize: 15, fontWeight: 600, color: INK }}>
+              {list[0].figure_name ?? fid}{" "}
+              <span style={{ fontSize: 13, fontWeight: 400, color: MUTED }}>
+                {done.length} dipindah{left.length ? ` · ${left.length} dilewati` : ""}
+              </span>
+            </summary>
+            <ul style={{ listStyle: "none", padding: 0, margin: "10px 0 0", display: "grid", gap: 8 }}>
+              {[...done, ...left].map((r) => (
+                <li key={r.article_id} style={{ fontSize: 13.5, lineHeight: 1.5, overflowWrap: "anywhere" }}>
+                  {r.status === "moved" && r.event_id ? (
+                    <Link href={`/kurasi/${r.event_id}`} style={{ color: INK }}>{r.title}</Link>
+                  ) : (
+                    <span style={{ color: r.status === "moved" ? INK : MUTED }}>{r.title}</span>
+                  )}
+                  <div style={{ fontSize: 12, color: MUTED }}>
+                    {r.status === "moved"
+                      ? `dari ${r.from_name ?? "berita umum"}${r.event_id ? "" : " · menunggu dikelompokkan"}`
+                      : `dilewati: ${SKIP_REASON[r.reason ?? ""] ?? r.reason} · tetap di ${r.from_name ?? "berita umum"}`}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </details>
+        );
+      })}
+    </div>
   );
 }

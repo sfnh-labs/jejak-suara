@@ -330,7 +330,26 @@ CREATE TABLE IF NOT EXISTS candidate_review (
     curated_positions TEXT,            -- JSON [{role, org, period}]
     notes             TEXT,
     decided_at        TEXT,
-    applied_at        TEXT
+    applied_at        TEXT,
+    refiled_at        TEXT             -- when jejak/refile.py handed it its history
+);
+
+-- What jejak/refile.py did with the history of a name decided in
+-- /kurasi/kandidat: each article already in a record or peristiwa that the
+-- decision makes the figure's, moved ('moved', from `from_figure`'s
+-- `from_event`) or left where it was ('skipped', with the reason). Read by
+-- /kurasi/kandidat so the curator can check the moves. Local only.
+CREATE TABLE IF NOT EXISTS refile_log (
+    article_id  TEXT NOT NULL,
+    figure_id   TEXT NOT NULL,         -- the figure it was filed to (or would have been)
+    slug        TEXT NOT NULL,         -- the candidate_review decision behind it
+    from_figure TEXT,
+    from_event  INTEGER,
+    status      TEXT NOT NULL,         -- 'moved' | 'skipped'
+    reason      TEXT,                  -- for 'skipped': 'curated' | 'not named in full'
+    title       TEXT,
+    at          TEXT NOT NULL,
+    PRIMARY KEY (article_id, figure_id)
 );
 
 -- Every attributed quote in an event's articles, verbatim, and whose words
@@ -635,6 +654,10 @@ def connect(path: Path | str = DEFAULT_DB) -> sqlite3.Connection:
 
 
 _MIGRATIONS = {
+    # jejak/refile.py: a decided name's history has been handed to its figure.
+    "candidate_review": [
+        ("refiled_at", "TEXT"),
+    ],
     # jejak/organizations.py: other spellings that mean the same organisation
     # ("DPR RI", "DPP Partai Gerindra"), and what sort of body it is.
     "organizations": [

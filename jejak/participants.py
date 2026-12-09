@@ -33,7 +33,7 @@ def backfill(conn: sqlite3.Connection) -> dict:
     """Rebuild the automatic rows. Safe to repeat."""
     records = {
         r["id"]: r["figure_id"] for r in conn.execute(
-            "SELECT id, figure_id FROM events WHERE kind = 'record'")
+            "SELECT id, figure_id FROM events WHERE kind = 'record' AND status <> 'dissolved'")
     }
     known = {r[0] for r in conn.execute("SELECT id FROM figures")}
 

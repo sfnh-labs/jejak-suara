@@ -28,6 +28,7 @@ Taking an event off the public site is not done here — that is `/kurasi` in th
 deployed web app, which writes `events.curated` straight to Postgres.
     python -m jejak.cli youtube-ingest       # search YouTube + fetch transcripts
     python -m jejak.cli translate            # auto-translate non-ID articles
+    python -m jejak.cli refile [--dry-run]   # hand decided names their clustered history
     python -m jejak.cli run                  # ingest + backfill + fetch + translate + mentions + cluster + link + summarize [+ sentiment + buzzer]
 """
 from __future__ import annotations
@@ -45,7 +46,7 @@ from . import backfill as backfill_mod
 from . import cluster as cluster_mod
 from . import buzzer as buzzer_mod
 from . import actors, db, fetch, figure_stance, ingest, link, mentions, participants, quotes, sentiment, subjects, summarize, timeline as timeline_mod
-from . import translate
+from . import refile, translate
 from . import curation_points, curation_suggest
 from . import youtube_ingest
 
@@ -104,6 +105,9 @@ def main(argv: list[str] | None = None) -> int:
                              "owner the current rule no longer claims where it "
                              "is. Adds records without taking published ones "
                              "apart.")
+    p_refile = sub.add_parser("refile", help="hand names decided in /kurasi/kandidat "
+                              "the articles already clustered that are theirs")
+    p_refile.add_argument("--dry-run", action="store_true", help="count, write nothing")
     sub.add_parser("cluster")
     sub.add_parser("link")
     sub.add_parser("summarize")
@@ -199,9 +203,14 @@ def main(argv: list[str] | None = None) -> int:
                 only_unclustered=not getattr(args, "reattribute", False),
                 gains_only=getattr(args, "gains_only", False),
             ))
+            # Names decided in /kurasi/kandidat take their history too, not
+            # only the articles still to be clustered (jejak/refile.py).
+            print("refile:", refile.refile(conn))
             # After reattribution: a statement by a figure promoted just now
             # is copied out too, before clustering makes records of it.
             print("actors:", actors.derive(conn, limit=getattr(args, "limit", 500)))
+        if args.cmd == "refile":
+            print("refile:", refile.refile(conn, dry_run=args.dry_run))
         if args.cmd in ("cluster", "run"):
             print("cluster:", cluster_mod.cluster(conn))
         if args.cmd in ("link", "run"):
