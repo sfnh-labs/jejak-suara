@@ -64,8 +64,10 @@ import {
   getUncheckedCount,
   salahPoint,
   setAutoKind,
+  setSonnetAuto,
   SPOT_CHECK_EVERY,
   type Confidence,
+  type SonnetBand,
   countOpenPointsOn,
   getLiniChain,
   getNextOpenPoint,
@@ -1345,14 +1347,28 @@ async function autoText(note = ""): Promise<[string, Keyboard]> {
       const best = k.buckets[0];
       lines.push(`  belum ada pita yang siap${best ? ` · terbanyak: ${esc(best.bucket || "–")} ${best.confidence.answered}/${AUTO_MIN_ANSWERS}` : ""}`);
     }
-    if (k.sonnet && (k.sonnet.answered || k.sonnet.unsure)) lines.push(`  🤖 Sonnet sama denganmu: ${k.sonnet.agreed}/${k.sonnet.answered}${k.sonnet.unsure ? ` · ${k.sonnet.unsure} ragu` : ""}`);
     if (k.answeredAuto) lines.push(`  dijawab otomatis: ${k.answeredAuto}`);
     if (k.switchedOff) lines.push(`  ⚠️ dimatikan pipeline ${esc(day(k.switchedOff.at))}: cek ${k.switchedOff.agreed}/${k.switchedOff.checked} benar`);
+    if (k.sonnet && (k.sonnet.answered || k.sonnet.unsure)) {
+      // Sonnet's answers, applied per confidence level once that level is proven.
+      const band = (b: SonnetBand) => {
+        const c = k.sonnet?.bands?.[b];
+        return `${b} ${c ? `${c.agreed}/${c.answered}` : "0/0"}${k.sonnetReady.includes(b) ? " ✓" : ""}`;
+      };
+      lines.push(`  🤖 Sonnet · ${k.sonnetAuto ? "🟢 nyala" : "⚪ mati"} · sama denganmu ${k.sonnet.agreed}/${k.sonnet.answered}${k.sonnet.unsure ? ` · ${k.sonnet.unsure} ragu` : ""}`);
+      lines.push(`     ${band("tinggi")} · ${band("sedang")}`);
+    }
+    if (k.sonnetOff) lines.push(`  ⚠️ Sonnet dimatikan pipeline ${esc(day(k.sonnetOff.at))}: cek ${k.sonnetOff.agreed}/${k.sonnetOff.checked} benar`);
     // Switching on does nothing until a band is ready: no button for that.
-    if (k.auto) rows.push([{ text: `⚪ Matikan ${KIND_LABEL[k.kind]}`, callback_data: `ot:${k.kind}:0` }]);
-    else if (ready.length) rows.push([{ text: `🟢 Nyalakan ${KIND_LABEL[k.kind]}`, callback_data: `ot:${k.kind}:1` }]);
+    const row: Keyboard[number] = [];
+    if (k.auto) row.push({ text: `⚪ Matikan ${KIND_LABEL[k.kind]}`, callback_data: `ot:${k.kind}:0` });
+    else if (ready.length) row.push({ text: `🟢 Nyalakan ${KIND_LABEL[k.kind]}`, callback_data: `ot:${k.kind}:1` });
+    if (k.sonnetAuto) row.push({ text: `⚪ Matikan 🤖 ${KIND_LABEL[k.kind]}`, callback_data: `ot:${k.kind}:s0` });
+    else if (k.sonnetReady.length) row.push({ text: `🟢 Nyalakan 🤖 ${KIND_LABEL[k.kind]}`, callback_data: `ot:${k.kind}:s1` });
+    if (row.length) rows.push(row);
   }
-  lines.push("", `<i>Pita siap: ${AUTO_MIN_ANSWERS}+ jawabanmu dan yakin ${Math.round(AUTO_MIN_AGREEMENT * 100)}%+. Yang menyala hanya menjawab pita yang siap; satu dari ${SPOT_CHECK_EVERY} tetap ditanyakan sebagai cek acak.</i>`);
+  lines.push("", `<i>Pita siap: ${AUTO_MIN_ANSWERS}+ jawabanmu dan yakin ${Math.round(AUTO_MIN_AGREEMENT * 100)}%+. Yang menyala hanya menjawab pita yang siap; satu dari ${SPOT_CHECK_EVERY} tetap ditanyakan sebagai cek acak.</i>`,
+             `<i>🤖 Sonnet: jawabannya diterapkan per tingkat yakin (tinggi, sedang) yang sudah siap, dengan aturan yang sama.</i>`);
   if (stats.some((k) => k.answeredAuto)) rows.push([{ text: "🧾 Periksa jawaban otomatis", callback_data: "oc" }]);
   if (note) lines.push("", note);
   return [lines.join("\n"), rows];
@@ -1364,7 +1380,7 @@ async function showAutoAnswer(s: State, msgId?: number): Promise<void> {
   // The card as it was asked, said as what was done and what Salah does instead.
   const asked = p ? (await cardText(p)).replace("<b>Jika Ya:</b>", "<b>Sudah dilakukan:</b>").replace("<b>Jika Bukan:</b>", "<b>Jika Salah:</b>") : "";
   const text = p
-    ? `<b>🤖 Dijawab otomatis: Ya</b> · ${esc(day(p.answered_at))}\n\n${asked}`
+    ? `<b>🤖 Dijawab otomatis: ${p.by_sonnet ? `jawaban Sonnet${p.correction ? ` (${esc(p.correction)})` : ""}` : "Ya"}</b> · ${esc(day(p.answered_at))}${p.by_sonnet ? "\n<i>Salah: dikembalikan dan ditanyakan lagi padamu.</i>" : ""}\n\n${p.by_sonnet ? asked.replace("<b>Sudah dilakukan:</b>", "<b>Jika Ya:</b>").replace("<b>Jika Salah:</b>", "<b>Jika Bukan:</b>") : asked}`
     : "Tidak ada jawaban otomatis lagi yang belum kamu periksa.";
   const rows: Keyboard = p
     ? [[{ text: "❌ Salah", callback_data: `os:${p.id}` }, { text: "✅ Benar, lanjut", callback_data: `ok:${p.id}` }]]
@@ -1377,8 +1393,13 @@ async function showAutoAnswer(s: State, msgId?: number): Promise<void> {
 async function onAuto(s: State, kind: string, arg: string, code: string | undefined, msgId: number): Promise<string> {
   if (kind === "ot") {
     if (!(arg in KIND_LABEL)) throw new Error("Jenis tidak dikenal.");
-    await setAutoKind(arg as PointKind, code === "1");
     const label = KIND_LABEL[arg as PointKind];
+    if (code === "s1" || code === "s0") {
+      await setSonnetAuto(arg as PointKind, code === "s1");
+      await edit(msgId, ...(await autoText(code === "s1" ? `🟢 🤖 Sonnet untuk ${esc(label)} dinyalakan; berlaku di proses berikutnya.` : `⚪ 🤖 Sonnet untuk ${esc(label)} dimatikan.`)));
+      return code === "s1" ? "Dinyalakan" : "Dimatikan";
+    }
+    await setAutoKind(arg as PointKind, code === "1");
     await edit(msgId, ...(await autoText(code === "1" ? `🟢 ${esc(label)} dinyalakan; berlaku di proses berikutnya.` : `⚪ ${esc(label)} dimatikan.`)));
     return code === "1" ? "Dinyalakan" : "Dimatikan";
   }
@@ -1394,7 +1415,7 @@ async function onAuto(s: State, kind: string, arg: string, code: string | undefi
     const p = await getPoint(id);
     if (!p || p.status !== "auto") throw new Error("Jawaban ini sudah bukan jawaban otomatis.");
     await salahPoint(id);
-    await edit(msgId, `<b>❌ Salah dicatat</b> · ${esc(KIND_LABEL[p.kind])}\n${esc(p.kind === "pembicara" ? `“${p.proposal.speaker ?? ""}”` : p.proposal.claim)}\n<i>Dikembalikan dan diputuskan sebaliknya; dihitung melawan jawaban otomatis jenis ini.</i>`);
+    await edit(msgId, `<b>❌ Salah dicatat</b> · ${esc(KIND_LABEL[p.kind])}\n${esc(p.kind === "pembicara" ? `“${p.proposal.speaker ?? ""}”` : p.proposal.claim)}\n<i>${p.by_sonnet ? "Dikembalikan dan ditanyakan lagi sebagai cek acak; dihitung melawan Sonnet untuk jenis ini." : "Dikembalikan dan diputuskan sebaliknya; dihitung melawan jawaban otomatis jenis ini."}</i>`);
     await showAutoAnswer(s);
     return "Salah dicatat";
   }
@@ -1494,7 +1515,7 @@ function eventPoint(eventId: number): Point {
     id: -eventId, kind: "peristiwa", event_id: eventId, event_kind: "peristiwa", group_size: 1,
     proposal: {} as Point["proposal"], review: null, article_id: null, source: null, article_url: null, published_at: null,
     paragraph: null, hl_start: null, hl_end: null, score: null, bucket: null, status: "settled",
-    answered_by: null, answered_at: null, spot_check: false, correction: null, effect: "",
+    answered_by: null, answered_at: null, spot_check: false, by_sonnet: false, correction: null, effect: "",
     confidence: { agreed: 0, answered: 0, value: null },
   };
 }

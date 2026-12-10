@@ -137,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ce.add_argument("since", help="replay peristiwa dated this day or later (YYYY-MM-DD)")
     p_ce.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                       help="try a jejak.cluster constant at another value (repeatable)")
-    p_rv = sub.add_parser("review-points", help="Sonnet answers open curation points")
+    p_rv = sub.add_parser("review-points", help="Sonnet answers open curation points, applied where switched on and proven")
     p_rv.add_argument("--budget", type=int, default=None,
                       help="most points to ask this run (default JEJAK_REVIEW_BUDGET, 1000)")
     # Curation upkeep: draft what /kurasi left undone, learn from the curator.
@@ -282,6 +282,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "review-points":
             from . import point_review
             print("review-points:", point_review.review_points(conn, args.budget))
+            # After reviewing, so this run's answers are applied in this run.
+            print("sonnet-auto:", point_review.apply_sonnet(conn))
         if args.cmd == "kurasi":
             from . import kurasi
             print("kurasi:", kurasi.run_stage(conn))

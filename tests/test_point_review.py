@@ -97,7 +97,7 @@ def test_agreement_is_measured_on_what_the_curator_ruled(conn, monkeypatch):
     assert out["agreement"]["pembicara"] == "1/1"
     stored = json.loads(conn.execute(
         "SELECT value FROM pipeline_state WHERE key = 'sonnet_agreement'").fetchone()[0])
-    assert stored["pembicara"] == {"agreed": 1, "answered": 1, "unsure": 0}
+    assert stored["pembicara"]["agreed"] == 1 and stored["pembicara"]["bands"]["tinggi"] == {"agreed": 1, "answered": 1}
 
 
 def test_unsure_is_not_counted_against_it(conn, monkeypatch):
@@ -106,7 +106,8 @@ def test_unsure_is_not_counted_against_it(conn, monkeypatch):
     conn.commit()
     _sonnet(monkeypatch, {**SAID_OSO, "answer": "tidak_jelas", "figure_id": None, "confidence": "rendah"})
     point_review.review_points(conn, 10)
-    assert point_review.agreement(conn)["pembicara"] == {"agreed": 0, "answered": 0, "unsure": 1}
+    s = point_review.agreement(conn)["pembicara"]
+    assert (s["agreed"], s["answered"], s["unsure"]) == (0, 0, 1)
 
 
 def test_claude_failing_ends_the_run_and_the_rest_waits(conn, monkeypatch):
