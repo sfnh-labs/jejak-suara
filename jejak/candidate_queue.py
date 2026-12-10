@@ -28,7 +28,7 @@ EVIDENCE_SQL = """
      WHERE c.slug NOT IN (SELECT id FROM figures)
        AND c.status = 'candidate'
      GROUP BY c.slug
-    HAVING outlets >= ?
+    HAVING outlets >= ? OR c.slug IN (SELECT value FROM json_each(?))
 """
 
 
@@ -82,8 +82,12 @@ def refresh(conn: sqlite3.Connection, min_outlets: int = MIN_OUTLETS) -> int:
     row = conn.execute(
         "SELECT value FROM pipeline_state WHERE key = 'learned_name_prefixes'").fetchone()
     skip = set(json.loads(row[0])) if row else set()
+    # People Sonnet heard speak in a record (point_review.py) are asked about
+    # whatever the outlet count: being quoted is the evidence that matters.
+    from .point_review import speakers
+    spoken = speakers(conn)
     slugs = []
-    for c in conn.execute(EVIDENCE_SQL, (min_outlets,)).fetchall():
+    for c in conn.execute(EVIDENCE_SQL, (min_outlets, json.dumps(list(spoken)))).fetchall():
         if c["name"].split()[0] in skip:
             continue
         role_row = conn.execute(
@@ -126,17 +130,18 @@ def refresh(conn: sqlite3.Connection, min_outlets: int = MIN_OUTLETS) -> int:
         ]
         conn.execute(
             """INSERT INTO candidate_review
-                   (slug, name, outlets, mentions, role, headlines, records, refreshed_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                   (slug, name, outlets, mentions, role, headlines, records, refreshed_at, speaks)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT (slug) DO UPDATE SET
                  name = excluded.name, outlets = excluded.outlets,
                  mentions = excluded.mentions, role = excluded.role,
                  headlines = excluded.headlines, records = excluded.records,
-                 refreshed_at = excluded.refreshed_at""",
+                 refreshed_at = excluded.refreshed_at, speaks = excluded.speaks""",
             (c["slug"], c["name"], c["outlets"], c["mentions"],
              role_row["role"] if role_row else None,
              json.dumps(headlines, ensure_ascii=False),
-             json.dumps(records, ensure_ascii=False), now),
+             json.dumps(records, ensure_ascii=False), now,
+             spoken.get(c["slug"], {}).get("records", 0)),
         )
         slugs.append(c["slug"])
     # A name that has since been promoted, folded or fallen below the bar is

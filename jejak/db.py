@@ -348,7 +348,8 @@ CREATE TABLE IF NOT EXISTS candidate_review (
     notes             TEXT,
     decided_at        TEXT,
     applied_at        TEXT,
-    refiled_at        TEXT             -- when jejak/refile.py handed it its history
+    refiled_at        TEXT,            -- when jejak/refile.py handed it its history
+    speaks            INTEGER NOT NULL DEFAULT 0  -- records Sonnet heard them speak in (point_review.py)
 );
 
 -- What jejak/refile.py did with the history of a name decided in
@@ -678,6 +679,7 @@ _MIGRATIONS = {
     # jejak/refile.py: a decided name's history has been handed to its figure.
     "candidate_review": [
         ("refiled_at", "TEXT"),
+        ("speaks", "INTEGER NOT NULL DEFAULT 0"),
     ],
     # jejak/organizations.py: other spellings that mean the same organisation
     # ("DPR RI", "DPP Partai Gerindra"), and what sort of body it is.
