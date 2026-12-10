@@ -293,6 +293,22 @@ CREATE TABLE IF NOT EXISTS curation_labels (
     decided_at TEXT NOT NULL
 );
 
+-- Sonnet's answer to a curation point (jejak/point_review.py), for the
+-- proposal it was asked about: a changed proposal is asked again. Shown on the
+-- point's card, and measured against the curator's answers per kind.
+CREATE TABLE IF NOT EXISTS point_reviews (
+    point_id    INTEGER PRIMARY KEY,
+    proposal    TEXT NOT NULL,
+    answer      TEXT NOT NULL,      -- ya | bukan | tidak_jelas
+    figure_id   TEXT,               -- pembicara: the tracked figure who speaks
+    name        TEXT,               -- pembicara: an untracked speaker, as the article names them
+    role        TEXT,
+    confidence  TEXT NOT NULL,      -- tinggi | sedang | rendah
+    reason      TEXT,
+    model       TEXT NOT NULL,
+    reviewed_at TEXT NOT NULL
+);
+
 -- Which articles of a peristiwa a curator says belong to its story ('in') and
 -- which do not ('out'), from the Telegram 📋 view. jejak/cluster_labels.py
 -- moves an 'out' article off the event, keeps the clustering from putting

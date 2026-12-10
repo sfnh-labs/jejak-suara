@@ -439,12 +439,37 @@ async function cardText(p: Point): Promise<string> {
     lines.push(`<b>Jika Ya:</b> ${esc(now(p.effect))}`);
     lines.push(`<b>Jika Bukan:</b> ${esc(noEffect(p))}`);
   }
+  const said = sonnetSays(p);
+  if (said) lines.push("", `🤖 <b>Sonnet:</b> ${esc(said)} · yakin ${esc(p.review!.confidence)}${p.review!.reason ? `\n<i>${esc(clip(p.review!.reason, 300))}</i>` : ""}`);
   return lines.join("\n");
+}
+
+/** Sonnet's answer in words, or null when it has none it stands by. */
+function sonnetSays(p: Point): string | null {
+  const r = p.review;
+  if (!r || r.answer === "tidak_jelas") return null;
+  if (p.kind !== "pembicara") return r.answer === "ya" ? "Ya" : "Bukan";
+  if (r.answer === "ya" && r.figure_id) return `ini ${r.figure_name ?? r.figure_id}`;
+  return `bukan tokoh yang dilacak${r.name ? `: ${r.name}${r.role ? ` (${r.role})` : ""}` : ""}`;
+}
+
+/** The answer Sonnet's button gives, as the card's own buttons would. */
+function sonnetAnswer(p: Point): [PointAnswer, string | null] | null {
+  const r = p.review;
+  if (!r || r.answer === "tidak_jelas") return null;
+  if (p.kind !== "pembicara") return [r.answer, null];
+  const mine = r.answer === "ya" ? r.figure_id : null;
+  const theirs = p.proposal.figure_id ?? null;
+  if (mine === theirs) return ["ya", null];
+  return ["koreksi", mine ?? NOT_TRACKED];
 }
 
 function cardKeyboard(p: Point): Keyboard {
   const a = (code: string) => `a:${p.id}:${code}`;
   const rows: Keyboard = [];
+  // Sonnet's answer first: one tap when it is right, and a check on it either way.
+  const said = sonnetSays(p);
+  if (said) rows.push([{ text: `🤖 ${p.kind === "pembicara" ? clip(said, 40) : `Setuju Sonnet: ${said}`}`, callback_data: a("sn") }]);
   if (p.kind === "pembicara") {
     const x = p.proposal;
     if (x.figure_id) rows.push([{ text: `Ya, ${x.name ?? x.figure_id}`, callback_data: a("ya") }]);
@@ -542,6 +567,7 @@ async function takenDownText(eventId: number, reason: string): Promise<string> {
 /** A tap's code, as the answer and correction answerPoint takes. */
 function decode(p: Point, code: string): [PointAnswer, string | null] | null {
   if (code === "ya" || code === "bukan" || code === "lewati") return [code, null];
+  if (code === "sn") return sonnetAnswer(p);
   if (p.kind !== "pembicara") return null;
   if (code === "nt") return p.proposal.figure_id ? ["koreksi", NOT_TRACKED] : ["ya", null];
   const m = /^c(\d)$/.exec(code);
@@ -1319,6 +1345,7 @@ async function autoText(note = ""): Promise<[string, Keyboard]> {
       const best = k.buckets[0];
       lines.push(`  belum ada pita yang siap${best ? ` · terbanyak: ${esc(best.bucket || "–")} ${best.confidence.answered}/${AUTO_MIN_ANSWERS}` : ""}`);
     }
+    if (k.sonnet && (k.sonnet.answered || k.sonnet.unsure)) lines.push(`  🤖 Sonnet sama denganmu: ${k.sonnet.agreed}/${k.sonnet.answered}${k.sonnet.unsure ? ` · ${k.sonnet.unsure} ragu` : ""}`);
     if (k.answeredAuto) lines.push(`  dijawab otomatis: ${k.answeredAuto}`);
     if (k.switchedOff) lines.push(`  ⚠️ dimatikan pipeline ${esc(day(k.switchedOff.at))}: cek ${k.switchedOff.agreed}/${k.switchedOff.checked} benar`);
     // Switching on does nothing until a band is ready: no button for that.
@@ -1465,7 +1492,7 @@ async function figureCard(s: State, id: string, note = ""): Promise<[string, Key
 function eventPoint(eventId: number): Point {
   return {
     id: -eventId, kind: "peristiwa", event_id: eventId, event_kind: "peristiwa", group_size: 1,
-    proposal: {} as Point["proposal"], article_id: null, source: null, article_url: null, published_at: null,
+    proposal: {} as Point["proposal"], review: null, article_id: null, source: null, article_url: null, published_at: null,
     paragraph: null, hl_start: null, hl_end: null, score: null, bucket: null, status: "settled",
     answered_by: null, answered_at: null, spot_check: false, correction: null, effect: "",
     confidence: { agreed: 0, answered: 0, value: null },

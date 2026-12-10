@@ -54,7 +54,7 @@ def claude_bin() -> str | None:
     return str(home) if home.exists() else None
 
 
-def claude_chat(messages: list[dict], schema: dict | None = None) -> dict:
+def claude_chat(messages: list[dict], schema: dict | None = None, effort: str | None = None) -> dict:
     """One answer from `claude -p`, shaped like an Ollama chat response:
     {"message": {"content": text}, "model": "claude/<id>"}, plus
     "structured" (the parsed object) when `schema` is given."""
@@ -64,7 +64,7 @@ def claude_chat(messages: list[dict], schema: dict | None = None) -> dict:
     system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
     user = "\n\n".join(m["content"] for m in messages if m["role"] != "system")
     cmd = [exe, "-p", "--output-format", "json", "--model", CLAUDE_MODEL,
-           "--effort", CLAUDE_EFFORT, "--tools", "", "--no-session-persistence"]
+           "--effort", effort or CLAUDE_EFFORT, "--tools", "", "--no-session-persistence"]
     if system:
         cmd += ["--system-prompt", system]
     if schema:
