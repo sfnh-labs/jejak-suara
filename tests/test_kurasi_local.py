@@ -149,9 +149,9 @@ def fake_model(monkeypatch):
              examples=None):
         seen.update(figure_name=figure_name, framing=framing, note=note, previous=previous,
                     examples=examples)
-        return ("Mobil orang kepercayaannya disita", "Penyitaan", "- KPK menyita mobil. [Sumber 1]", [])
+        return ("Mobil orang kepercayaannya disita", "Penyitaan", "- KPK menyita mobil. [Sumber 1]", [], "test/model")
 
-    monkeypatch.setattr(kurasi_ops.summarize, "summarize_ollama", fake)
+    monkeypatch.setattr(kurasi_ops.summarize, "summarize_grounded", fake)
     return seen
 
 
@@ -190,7 +190,7 @@ def test_rework_to_another_figure_and_to_peristiwa(conn, fake_model):
 def test_rework_failure_is_recorded(conn, monkeypatch):
     def down(*a, **k):
         raise RuntimeError("Ollama not reachable")
-    monkeypatch.setattr(kurasi_ops.summarize, "summarize_ollama", down)
+    monkeypatch.setattr(kurasi_ops.summarize, "summarize_grounded", down)
     rid = _rework(conn)
     with pytest.raises(kurasi_ops.Refused):
         kurasi_ops.run_rework(conn, rid)
@@ -242,7 +242,7 @@ def test_failed_draft_is_retried_at_most_twice(conn, monkeypatch):
 
     def down(*a, **k):
         raise RuntimeError("Ollama not reachable")
-    monkeypatch.setattr(kurasi.summarize, "summarize_ollama", down)
+    monkeypatch.setattr(kurasi.summarize, "summarize_grounded", down)
     rid = _rework(conn)
     for _ in range(4):
         kurasi.run_stage(conn)
