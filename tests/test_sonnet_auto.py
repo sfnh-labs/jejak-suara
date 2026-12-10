@@ -42,6 +42,21 @@ def test_the_gate_is_per_confidence_level():
     assert point_review.proven_bands({"bands": {"tinggi": {"agreed": 10, "answered": 10}}}) == set()
 
 
+def test_tinggi_is_applied_without_proof_and_sedang_waits(conn, monkeypatch):
+    # The curator trusts tinggi up front (TRUSTED_BANDS); nothing is proven here.
+    monkeypatch.setattr(curation_points, "_is_spot_check", lambda key: False)
+    conn.execute("INSERT INTO record_figures (event_id, figure_id, role, source, quotes, assigned_by) "
+                 "VALUES (1, 'oso', 'related', 'about', 0, 'auto')")
+    _point(conn, 1, "terkait", 1, TERKAIT)
+    _point(conn, 2, "terkait", 1, {**TERKAIT, "n": 2})
+    _review(conn, 1, "bukan")
+    _review(conn, 2, "bukan", confidence="sedang")
+    _switch_on(conn, "terkait")
+    assert point_review.apply_sonnet(conn) == {"sonnet_bukan_terkait": 1}
+    status = dict(conn.execute("SELECT id, status FROM curation_points"))
+    assert status == {1: "auto", 2: "open"}
+
+
 def test_nothing_is_applied_to_a_kind_not_switched_on(conn, proven):
     _point(conn, 1, "terkait", 1, TERKAIT)
     _review(conn, 1, "bukan")

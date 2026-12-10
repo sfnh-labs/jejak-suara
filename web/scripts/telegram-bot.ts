@@ -1352,7 +1352,7 @@ async function autoText(note = ""): Promise<[string, Keyboard]> {
     if (k.answeredAuto) lines.push(`  dijawab otomatis: ${k.answeredAuto}`);
     if (k.switchedOff) lines.push(`  ⚠️ dimatikan pipeline ${esc(day(k.switchedOff.at))}: cek ${k.switchedOff.agreed}/${k.switchedOff.checked} benar`);
     if (k.sonnet && (k.sonnet.answered || k.sonnet.unsure)) {
-      // Sonnet's answers, applied per confidence level once that level is proven.
+      // Sonnet's answers: tinggi applied on trust, sedang once proven.
       const band = (b: SonnetBand) => {
         const c = k.sonnet?.bands?.[b];
         return `${b} ${c ? `${c.agreed}/${c.answered}` : "0/0"}${k.sonnetReady.includes(b) ? " ✓" : ""}`;
@@ -1370,7 +1370,7 @@ async function autoText(note = ""): Promise<[string, Keyboard]> {
     if (row.length) rows.push(row);
   }
   lines.push("", `<i>Pita siap: ${AUTO_MIN_ANSWERS}+ jawabanmu dan yakin ${Math.round(AUTO_MIN_AGREEMENT * 100)}%+. Yang menyala hanya menjawab pita yang siap; satu dari ${SPOT_CHECK_EVERY} tetap ditanyakan sebagai cek acak.</i>`,
-             `<i>🤖 Sonnet: jawabannya diterapkan per tingkat yakin (tinggi, sedang) yang sudah siap, dengan aturan yang sama.</i>`);
+             `<i>🤖 Sonnet: jawaban yakin tinggi langsung diterapkan; yakin sedang menunggu siap dengan aturan yang sama. Satu jawaban Salah dari cek acak bisa mematikannya lagi.</i>`);
   if (stats.some((k) => k.answeredAuto)) rows.push([{ text: "🧾 Periksa jawaban otomatis", callback_data: "oc" }]);
   if (note) lines.push("", note);
   return [lines.join("\n"), rows];
