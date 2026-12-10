@@ -4,9 +4,11 @@ This is the legally load-bearing stage. We do NOT let the model write in its own
 voice from memory. Instead we hand it the actual articles as citable documents,
 so every sentence it produces is tied back to a specific source.
 
-Uses a local Ollama model with inline citation markers [Sumber N].
+Written with inline citation markers [Sumber N] by Claude (Sonnet, through
+the local Claude Code subscription), or by the local Ollama model when Claude
+can't answer: see jejak/llm.py.
 
-Settings:
+Settings (and jejak/llm.py's):
   - OLLAMA_MODEL    (default: qwen2.5:7b)
   - OLLAMA_BASE_URL (default: http://localhost:11434)
 """
@@ -20,7 +22,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-from . import failures
+from . import failures, llm
 
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
@@ -424,7 +426,7 @@ def _lessons_block(examples: list[dict]) -> str:
     return "\n".join(parts)
 
 
-def summarize_ollama(
+def summarize_grounded(
     articles: list[sqlite3.Row],
     figure_name: str | None = None,
     existing_categories: list[str] | None = None,
@@ -432,8 +434,8 @@ def summarize_ollama(
     note: str | None = None,
     previous: tuple[str | None, str | None] | None = None,
     examples: list[dict] | None = None,
-) -> tuple[str | None, str | None, str, list[dict]]:
-    """Summarize via a local Ollama model with inline citation markers.
+) -> tuple[str | None, str | None, str, list[dict], str]:
+    """Summarize the articles with inline citation markers (jejak/llm.py picks the model).
 
     `figure_name` switches the entry from event framing to ledger framing: a
     record is one person's own trace, so it is written with them as the subject
@@ -443,7 +445,8 @@ def summarize_ollama(
     `_existing_categories` — offered so the model reuses a fitting tag instead
     of minting a near-duplicate of one that already exists.
 
-    Returns (generated_title, generated_category, summary_text, citations).
+    Returns (generated_title, generated_category, summary_text, citations,
+    model), the model as "claude/<id>" or "ollama/<name>".
     """
     formatted = _format_articles(articles)
     categories = _format_categories(existing_categories or [])
@@ -466,7 +469,7 @@ def summarize_ollama(
         {"role": "system", "content": system},
         {"role": "user", "content": f"{formatted}\n\n{prompt}"},
     ]
-    result = _ollama_chat(messages)
+    result = llm.chat(messages, _ollama_chat, f"ollama/{OLLAMA_MODEL}")
     raw = result.get("message", {}).get("content", "").strip()
     title, text = _split_title(raw)
     text = merge_repeated_bullets(text)
@@ -485,7 +488,7 @@ def summarize_ollama(
                 ),
             })
 
-    return title, category, text, citations
+    return title, category, text, citations, result["model"]
 
 
 def draft_event(
@@ -532,7 +535,7 @@ def draft_event(
         figure_name = row["name"] if row else figure_id
 
     outlets = {a["source"] for a in articles}
-    title, category, summary_text, citations = summarize_ollama(
+    title, category, summary_text, citations, model = summarize_grounded(
         articles, figure_name, _existing_categories(conn),
         framing=framing, note=note, previous=(ev["title"], ev["summary_text"]),
         examples=examples,
@@ -546,7 +549,7 @@ def draft_event(
         "outlets": sorted(outlets),
         "corroboration": len(outlets),
         "single_source": len(outlets) < 2,
-        "model": f"ollama/{OLLAMA_MODEL}",
+        "model": model,
     }
 
 
