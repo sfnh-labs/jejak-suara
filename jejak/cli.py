@@ -137,6 +137,9 @@ def main(argv: list[str] | None = None) -> int:
     p_ce.add_argument("since", help="replay peristiwa dated this day or later (YYYY-MM-DD)")
     p_ce.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                       help="try a jejak.cluster constant at another value (repeatable)")
+    p_rv = sub.add_parser("review-points", help="Sonnet answers open curation points")
+    p_rv.add_argument("--budget", type=int, default=None,
+                      help="most points to ask this run (default JEJAK_REVIEW_BUDGET, 1000)")
     # Curation upkeep: draft what /kurasi left undone, learn from the curator.
     sub.add_parser("kurasi")
     sub.add_parser("organizations")
@@ -276,6 +279,9 @@ def main(argv: list[str] | None = None) -> int:
             if unknown:
                 raise SystemExit(f"no such constant in jejak.cluster: {', '.join(unknown)}")
             print("cluster-eval:", cluster_labels.evaluate(conn, args.since, {k: float(v) for k, v in sets.items()}))
+        if args.cmd == "review-points":
+            from . import point_review
+            print("review-points:", point_review.review_points(conn, args.budget))
         if args.cmd == "kurasi":
             from . import kurasi
             print("kurasi:", kurasi.run_stage(conn))

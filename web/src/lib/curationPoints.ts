@@ -111,6 +111,20 @@ export interface Point {
   /** What a "Ya" would change, in a sentence. */
   effect: string;
   confidence: Confidence;
+  /** Sonnet's answer to it (jejak/point_review.py), when it has one for this proposal. */
+  review: Review | null;
+}
+
+export interface Review {
+  answer: "ya" | "bukan" | "tidak_jelas";
+  /** pembicara: the tracked figure who speaks, and their name. */
+  figure_id: string | null;
+  figure_name: string | null;
+  /** pembicara: an untracked speaker as the article names them, and their role. */
+  name: string | null;
+  role: string | null;
+  confidence: "tinggi" | "sedang" | "rendah";
+  reason: string | null;
 }
 
 export interface Confidence {
@@ -128,8 +142,18 @@ export function autoEligible(c: Confidence): boolean {
   return c.answered >= AUTO_MIN_ANSWERS && c.value !== null && c.value >= AUTO_MIN_AGREEMENT;
 }
 
-export function pointsReady(): Promise<boolean> {
-  return tableExists("curation_points");
+let reviewsReady = false;
+
+/** curation_points exists; point_reviews is made here if the pipeline has not yet. */
+export async function pointsReady(): Promise<boolean> {
+  if (!(await tableExists("curation_points"))) return false;
+  if (!reviewsReady) {
+    await lrun(`CREATE TABLE IF NOT EXISTS point_reviews (
+      point_id INTEGER PRIMARY KEY, proposal TEXT NOT NULL, answer TEXT NOT NULL, figure_id TEXT,
+      name TEXT, role TEXT, confidence TEXT NOT NULL, reason TEXT, model TEXT NOT NULL, reviewed_at TEXT NOT NULL)`);
+    reviewsReady = true;
+  }
+  return true;
 }
 
 /** {kind: {bucket: Confidence}} over the curator's own answers (auto ones agree with themselves). */
@@ -170,8 +194,9 @@ function effectOf(kind: PointKind, p: Proposal, groupSize: number): string {
   }
 }
 
-type Row = Omit<Point, "proposal" | "effect" | "confidence" | "correction" | "spot_check"> & {
+type Row = Omit<Point, "proposal" | "effect" | "confidence" | "correction" | "spot_check" | "review"> & {
   proposal: string;
+  review: string | null;
   answer: string | null;
   spot_check: number;
 };
@@ -184,10 +209,18 @@ function toPoint(r: Row, cal: Map<string, Confidence>): Point {
   } catch {
     // an unreadable answer only costs the correction's label
   }
-  const { answer: _answer, ...rest } = r;
+  let review: Review | null = null;
+  try {
+    review = r.review ? (JSON.parse(r.review) as Review) : null;
+  } catch {
+    // an unreadable review is no review
+  }
+  const { answer: _answer, review: _review, ...rest } = r;
   void _answer;
+  void _review;
   return {
     ...rest,
+    review,
     spot_check: Boolean(r.spot_check),
     proposal,
     correction,
@@ -198,7 +231,11 @@ function toPoint(r: Row, cal: Map<string, Confidence>): Point {
 
 const POINT_SELECT = `SELECT p.id, p.kind, p.event_id, (SELECT kind FROM events WHERE id = p.event_id) AS event_kind, p.group_size, p.proposal, p.article_id,
             a.source, a.url AS article_url, a.published_at, p.paragraph, p.hl_start, p.hl_end, p.score, p.bucket,
-            p.status, p.answer, p.answered_by, p.answered_at, p.spot_check
+            p.status, p.answer, p.answered_by, p.answered_at, p.spot_check,
+            (SELECT json_object('answer', r.answer, 'figure_id', r.figure_id,
+                                'figure_name', (SELECT name FROM figures WHERE id = r.figure_id),
+                                'name', r.name, 'role', r.role, 'confidence', r.confidence, 'reason', r.reason)
+               FROM point_reviews r WHERE r.point_id = p.id AND r.proposal = p.proposal) AS review
        FROM curation_points p
        LEFT JOIN articles a ON a.id = p.article_id`;
 
@@ -390,12 +427,14 @@ export interface KindStats {
   answeredAuto: number;
   /** When the pipeline last switched it off itself, and on what checks. */
   switchedOff: { at: string; agreed: number; checked: number } | null;
+  /** How often Sonnet's answers matched the curator's (jejak/point_review.py). */
+  sonnet: { agreed: number; answered: number; unsure: number } | null;
 }
 
 /** Per kind: what is waiting, how often the curator agreed, and whether auto is on. */
 export async function getKindStats(): Promise<KindStats[] | null> {
   if (!(await pointsReady())) return null;
-  const [open, autoDone, cal, auto, off] = await Promise.all([
+  const [open, autoDone, cal, auto, off, sonnet] = await Promise.all([
     query<{ kind: PointKind; n: number }>(
       `SELECT kind, count(*) AS n FROM curation_points WHERE status IN ('open', 'lewati') GROUP BY kind`
     ),
@@ -405,6 +444,7 @@ export async function getKindStats(): Promise<KindStats[] | null> {
     calibration(),
     getAutoKinds(),
     readState<Record<string, { at: string; agreed: number; checked: number }>>(AUTO_OFF_KEY),
+    readState<Record<string, { agreed: number; answered: number; unsure: number }>>("sonnet_agreement"),
   ]);
   const openBy = new Map(open.map((r) => [r.kind, Number(r.n)]));
   const autoBy = new Map(autoDone.map((r) => [r.kind, Number(r.n)]));
@@ -418,6 +458,7 @@ export async function getKindStats(): Promise<KindStats[] | null> {
     return {
       kind, open: openBy.get(kind) ?? 0, overall: confidenceOf(agreed, answered), buckets, auto: auto.has(kind),
       answeredAuto: autoBy.get(kind) ?? 0, switchedOff: auto.has(kind) ? null : off[kind] ?? null,
+      sonnet: sonnet[kind] ?? null,
     };
   });
 }

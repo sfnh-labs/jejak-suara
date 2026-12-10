@@ -137,8 +137,9 @@ run_stage "mentions" -m jejak.cli mentions --limit 1000
 run_stage "kurasi" -m jejak.cli kurasi
 # participants after quotes: who speaks in a record, and whom their quotes are
 # about, make its Terkait list and the tentang points `points` asks about. offices before
-# points: its proposals are the jabatan points.
-for stage in cluster link quotes participants translate summarize sentiment buzzer suggest offices points; do
+# points: its proposals are the jabatan points. review-points after points:
+# Sonnet answers the open points (up to JEJAK_REVIEW_BUDGET a run).
+for stage in cluster link quotes participants translate summarize sentiment buzzer suggest offices points review-points; do
     run_stage "$stage" -m jejak.cli "$stage"
 done
 # Neon gets one push a day, from the evening run: each push wakes Neon's
