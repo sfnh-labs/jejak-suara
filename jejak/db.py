@@ -306,7 +306,8 @@ CREATE TABLE IF NOT EXISTS point_reviews (
     confidence  TEXT NOT NULL,      -- tinggi | sedang | rendah
     reason      TEXT,
     model       TEXT NOT NULL,
-    reviewed_at TEXT NOT NULL
+    reviewed_at TEXT NOT NULL,
+    wrong_at    TEXT                -- the curator called its auto answer Salah
 );
 
 -- Which articles of a peristiwa a curator says belong to its story ('in') and
@@ -670,6 +671,10 @@ def connect(path: Path | str = DEFAULT_DB) -> sqlite3.Connection:
 
 
 _MIGRATIONS = {
+    # jejak/point_review.py: when the curator called Sonnet's auto answer Salah.
+    "point_reviews": [
+        ("wrong_at", "TEXT"),
+    ],
     # jejak/refile.py: a decided name's history has been handed to its figure.
     "candidate_review": [
         ("refiled_at", "TEXT"),

@@ -113,6 +113,8 @@ export interface Point {
   confidence: Confidence;
   /** Sonnet's answer to it (jejak/point_review.py), when it has one for this proposal. */
   review: Review | null;
+  /** An auto answer that applied Sonnet's answer, not the pipeline's own guess. */
+  by_sonnet: boolean;
 }
 
 export interface Review {
@@ -150,7 +152,10 @@ export async function pointsReady(): Promise<boolean> {
   if (!reviewsReady) {
     await lrun(`CREATE TABLE IF NOT EXISTS point_reviews (
       point_id INTEGER PRIMARY KEY, proposal TEXT NOT NULL, answer TEXT NOT NULL, figure_id TEXT,
-      name TEXT, role TEXT, confidence TEXT NOT NULL, reason TEXT, model TEXT NOT NULL, reviewed_at TEXT NOT NULL)`);
+      name TEXT, role TEXT, confidence TEXT NOT NULL, reason TEXT, model TEXT NOT NULL, reviewed_at TEXT NOT NULL,
+      wrong_at TEXT)`);
+    const cols = await query<{ name: string }>(`PRAGMA table_info(point_reviews)`);
+    if (!cols.some((c) => c.name === "wrong_at")) await lrun(`ALTER TABLE point_reviews ADD COLUMN wrong_at TEXT`);
     reviewsReady = true;
   }
   return true;
@@ -194,7 +199,7 @@ function effectOf(kind: PointKind, p: Proposal, groupSize: number): string {
   }
 }
 
-type Row = Omit<Point, "proposal" | "effect" | "confidence" | "correction" | "spot_check" | "review"> & {
+type Row = Omit<Point, "proposal" | "effect" | "confidence" | "correction" | "spot_check" | "review" | "by_sonnet"> & {
   proposal: string;
   review: string | null;
   answer: string | null;
@@ -204,8 +209,11 @@ type Row = Omit<Point, "proposal" | "effect" | "confidence" | "correction" | "sp
 function toPoint(r: Row, cal: Map<string, Confidence>): Point {
   const proposal = JSON.parse(r.proposal) as Proposal;
   let correction: string | null = null;
+  let bySonnet = false;
   try {
-    correction = r.answer ? (JSON.parse(r.answer) as { label?: string }).label ?? null : null;
+    const answer = r.answer ? (JSON.parse(r.answer) as { label?: string; by?: string }) : null;
+    correction = answer?.label ?? null;
+    bySonnet = answer?.by === "sonnet";
   } catch {
     // an unreadable answer only costs the correction's label
   }
@@ -221,6 +229,7 @@ function toPoint(r: Row, cal: Map<string, Confidence>): Point {
   return {
     ...rest,
     review,
+    by_sonnet: bySonnet,
     spot_check: Boolean(r.spot_check),
     proposal,
     correction,
@@ -428,13 +437,28 @@ export interface KindStats {
   /** When the pipeline last switched it off itself, and on what checks. */
   switchedOff: { at: string; agreed: number; checked: number } | null;
   /** How often Sonnet's answers matched the curator's (jejak/point_review.py). */
-  sonnet: { agreed: number; answered: number; unsure: number } | null;
+  sonnet: SonnetAgreement | null;
+  /** Sonnet's answers are applied to this kind, in its proven bands. */
+  sonnetAuto: boolean;
+  /** Sonnet's confidence levels that have cleared the gate. */
+  sonnetReady: SonnetBand[];
+  /** When the pipeline last switched Sonnet's answers off itself, and on what checks. */
+  sonnetOff: { at: string; agreed: number; checked: number } | null;
+}
+
+export type SonnetBand = "tinggi" | "sedang";
+
+export interface SonnetAgreement {
+  agreed: number;
+  answered: number;
+  unsure: number;
+  bands?: Partial<Record<SonnetBand, { agreed: number; answered: number }>>;
 }
 
 /** Per kind: what is waiting, how often the curator agreed, and whether auto is on. */
 export async function getKindStats(): Promise<KindStats[] | null> {
   if (!(await pointsReady())) return null;
-  const [open, autoDone, cal, auto, off, sonnet] = await Promise.all([
+  const [open, autoDone, cal, auto, off, sonnet, sonnetAuto, sonnetOff] = await Promise.all([
     query<{ kind: PointKind; n: number }>(
       `SELECT kind, count(*) AS n FROM curation_points WHERE status IN ('open', 'lewati') GROUP BY kind`
     ),
@@ -444,7 +468,9 @@ export async function getKindStats(): Promise<KindStats[] | null> {
     calibration(),
     getAutoKinds(),
     readState<Record<string, { at: string; agreed: number; checked: number }>>(AUTO_OFF_KEY),
-    readState<Record<string, { agreed: number; answered: number; unsure: number }>>("sonnet_agreement"),
+    readState<Record<string, SonnetAgreement>>("sonnet_agreement"),
+    readState<Record<string, string | boolean>>(SONNET_AUTO_KEY),
+    readState<Record<string, { at: string; agreed: number; checked: number }>>(SONNET_AUTO_OFF_KEY),
   ]);
   const openBy = new Map(open.map((r) => [r.kind, Number(r.n)]));
   const autoBy = new Map(autoDone.map((r) => [r.kind, Number(r.n)]));
@@ -459,7 +485,37 @@ export async function getKindStats(): Promise<KindStats[] | null> {
       kind, open: openBy.get(kind) ?? 0, overall: confidenceOf(agreed, answered), buckets, auto: auto.has(kind),
       answeredAuto: autoBy.get(kind) ?? 0, switchedOff: auto.has(kind) ? null : off[kind] ?? null,
       sonnet: sonnet[kind] ?? null,
+      sonnetAuto: Boolean(sonnetAuto[kind]),
+      sonnetReady: (["tinggi", "sedang"] as SonnetBand[]).filter((b) => {
+        const s = sonnet[kind]?.bands?.[b];
+        return s ? autoEligible(confidenceOf(s.agreed, s.answered)) : false;
+      }),
+      sonnetOff: sonnetAuto[kind] ? null : sonnetOff[kind] ?? null,
     };
+  });
+}
+
+/** {kind: when it was switched on}: kinds Sonnet's answers are applied to (jejak/point_review.py). */
+const SONNET_AUTO_KEY = "sonnet_auto";
+/** {kind: {at, agreed, checked}}: kinds the pipeline switched Sonnet's answers off for itself. */
+const SONNET_AUTO_OFF_KEY = "sonnet_auto_off";
+/** spot_check on a point left open to check Sonnet; the pipeline's own are 1. */
+const SONNET_SPOT = 2;
+
+/** Switch applying Sonnet's answers for a kind on or off; as setAutoKind. */
+export async function setSonnetAuto(kind: PointKind, on: boolean): Promise<void> {
+  await ltx(async () => {
+    const kinds = await readState<Record<string, string | boolean>>(SONNET_AUTO_KEY);
+    if (on) kinds[kind] = new Date().toISOString();
+    else delete kinds[kind];
+    await writeState(SONNET_AUTO_KEY, kinds);
+    if (on) {
+      const off = await readState<Record<string, unknown>>(SONNET_AUTO_OFF_KEY);
+      if (kind in off) {
+        delete off[kind];
+        await writeState(SONNET_AUTO_OFF_KEY, off);
+      }
+    }
   });
 }
 
@@ -1033,6 +1089,8 @@ export async function undoPoint(pointId: number): Promise<number> {
  * quote not about them, the quotes
  * waiting again with the lesson unlearnt. It counts against the kind's
  * confidence, and against its spot checks, which switches auto off.
+ * On an answer that applied Sonnet's (jejak/point_review.py), the point is
+ * asked again instead, and counts against Sonnet's checks.
  */
 export async function salahPoint(pointId: number): Promise<number> {
   if ((await pointKind(pointId)) === "jabatan") {
@@ -1046,6 +1104,21 @@ export async function salahPoint(pointId: number): Promise<number> {
   if (p.status !== "auto") throw new Error("only an auto answer is marked wrong");
   const prop = JSON.parse(p.proposal) as Proposal;
   const undo = readUndo(p.answer);
+  if ((JSON.parse(p.answer ?? "{}") as { by?: string }).by === "sonnet") {
+    // Sonnet's answer may have been Bukan or another speaker, so "the other
+    // way" is not known: put it back and ask the point again as a spot check.
+    // wrong_at counts against Sonnet until the curator answers it.
+    await ltx(async () => {
+      await revert(p.event_id, prop, undo);
+      await lrun(`UPDATE point_reviews SET wrong_at = ? WHERE point_id = ?`, [new Date().toISOString(), pointId]);
+      await lrun(
+        `UPDATE curation_points SET status = 'open', answer = NULL, answered_by = NULL, answered_at = NULL, spot_check = ?
+          WHERE id = ?`,
+        [SONNET_SPOT, pointId]
+      );
+    });
+    return p.event_id;
+  }
   await ltx(async () => {
     await revert(p.event_id, prop, undo);
     if (undo.kind === "pair") {

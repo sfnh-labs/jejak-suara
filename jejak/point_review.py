@@ -44,6 +44,8 @@ PARALLEL = 4
 EFFORT = "medium"
 MAX_BODY = 15000
 AGREEMENT_KEY = "sonnet_agreement"
+# Sonnet's confidence levels that can earn auto-applying, each on its own record.
+BANDS = ("tinggi", "sedang")
 
 SYSTEM = """Kamu membantu kurator arsip berita politik Indonesia, Jejak Suara. Arsip itu menyimpan \
 "catatan": jejak tindakan dan ucapan tokoh publik, masing-masing dari satu atau beberapa artikel berita. \
@@ -298,11 +300,14 @@ def agrees(kind: str, review: sqlite3.Row | dict, ruled: dict) -> bool:
 def agreement(conn: sqlite3.Connection) -> dict[str, dict]:
     """{kind: {"agreed", "answered", "unsure"}} over the points the curator
     answered that Sonnet reviewed. "unsure": Sonnet said tidak_jelas, which
-    is never applied and so is not counted against it."""
-    out: dict[str, dict] = {k: {"agreed": 0, "answered": 0, "unsure": 0} for k in KINDS}
+    is never applied and so is not counted against it. "bands": the same
+    per confidence level, which is what auto-applying is gated on."""
+    out: dict[str, dict] = {k: {"agreed": 0, "answered": 0, "unsure": 0,
+                                "bands": {b: {"agreed": 0, "answered": 0} for b in BANDS}}
+                            for k in KINDS}
     for row in conn.execute(
-        """SELECT p.*, r.answer AS r_answer, r.figure_id AS r_figure FROM curation_points p
-             JOIN point_reviews r ON r.point_id = p.id
+        """SELECT p.*, r.answer AS r_answer, r.figure_id AS r_figure, r.confidence AS r_confidence
+             FROM curation_points p JOIN point_reviews r ON r.point_id = p.id
             WHERE p.answered_by = 'curator' AND p.status IN ('ya', 'bukan', 'koreksi', 'auto_wrong')"""):
         ruled = truth(conn, row)
         if ruled is None or row["kind"] not in out:
@@ -311,8 +316,13 @@ def agreement(conn: sqlite3.Connection) -> dict[str, dict]:
         if row["r_answer"] == "tidak_jelas":
             s["unsure"] += 1
             continue
+        hit = agrees(row["kind"], {"answer": row["r_answer"], "figure_id": row["r_figure"]}, ruled)
         s["answered"] += 1
-        s["agreed"] += agrees(row["kind"], {"answer": row["r_answer"], "figure_id": row["r_figure"]}, ruled)
+        s["agreed"] += hit
+        band = s["bands"].get(row["r_confidence"])
+        if band is not None:
+            band["answered"] += 1
+            band["agreed"] += hit
     return out
 
 
@@ -325,3 +335,221 @@ def store_agreement(conn: sqlite3.Connection) -> dict[str, str]:
         (AGREEMENT_KEY, json.dumps(a), _now()))
     conn.commit()
     return {k: f"{v['agreed']}/{v['answered']}" for k, v in a.items()}
+
+
+# ---------------------------------------------------------------------------
+# Auto-applying Sonnet's answers
+#
+# A kind the curator switched on in /otomatis (pipeline_state 'sonnet_auto',
+# {kind: when it was switched on}) has Sonnet's answers applied to its open
+# points, in the confidence bands whose agreement with the curator has
+# cleared the same gate as the pipeline's own auto answers (AUTO_MIN_ANSWERS
+# at AUTO_MIN_AGREEMENT, re-checked every run). It applies whatever Sonnet
+# said: Ya, Bukan, or for a speaker the figure it named or "no one tracked".
+#
+# One point in SPOT_CHECK_EVERY is left open instead, marked spot_check =
+# SONNET_SPOT (the pipeline's own spot checks are 1), for the curator.
+# "Salah" on an applied answer puts it back and opens the point again as a
+# spot check, so the curator gives the right answer; point_reviews.wrong_at
+# keeps that it was wrong. Spot checks answered, and Salahs, since the kind
+# was switched on are what keep it on: below the gate it switches itself off,
+# and 'sonnet_auto_off' says when and on what.
+#
+# The writes mirror /kurasi's answerPoint (web/src/lib/curationPoints.ts), as
+# the pipeline's auto answers do, keeping the same record for undoing.
+
+SONNET_AUTO_KEY = "sonnet_auto"
+SONNET_AUTO_OFF_KEY = "sonnet_auto_off"
+SONNET_SPOT = 2
+
+
+def proven_bands(stats: dict) -> set[str]:
+    """The confidence bands of one kind's agreement() that cleared the gate."""
+    from .curation_points import auto_eligible
+    return {b for b, s in (stats.get("bands") or {}).items()
+            if auto_eligible(s["agreed"], s["answered"])}
+
+
+def sonnet_auto_kinds(conn: sqlite3.Connection) -> dict[str, str]:
+    """{kind: switched on at} for the kinds Sonnet's answers are applied to."""
+    from .curation_points import _get_state
+    value, updated_at = _get_state(conn, SONNET_AUTO_KEY)
+    return {k: v if isinstance(v, str) else (updated_at or "")
+            for k, v in value.items() if v and k in KINDS}
+
+
+def sonnet_checks(conn: sqlite3.Connection, kind: str, since: str) -> tuple[int, int]:
+    """(agreed, checked) since `since`: the curator's answers to Sonnet's spot
+    checks, plus its applied answers called Salah and not yet answered again
+    (once answered they are spot checks like the rest)."""
+    agreed = checked = 0
+    for row in conn.execute(
+        """SELECT p.*, r.answer AS r_answer, r.figure_id AS r_figure
+             FROM curation_points p JOIN point_reviews r ON r.point_id = p.id AND r.proposal = p.proposal
+            WHERE p.kind = ? AND p.spot_check = ? AND p.answered_by = 'curator' AND p.answered_at >= ?
+              AND p.status IN ('ya', 'bukan', 'koreksi') AND r.answer != 'tidak_jelas'""",
+        (kind, SONNET_SPOT, since),
+    ):
+        ruled = truth(conn, row)
+        if ruled is None:
+            continue
+        checked += 1
+        agreed += agrees(kind, {"answer": row["r_answer"], "figure_id": row["r_figure"]}, ruled)
+    (waiting,) = conn.execute(
+        """SELECT COUNT(*) FROM point_reviews r JOIN curation_points p ON p.id = r.point_id
+            WHERE p.kind = ? AND r.wrong_at >= ? AND p.status IN ('open', 'lewati')""",
+        (kind, since)).fetchone()
+    return agreed, checked + waiting
+
+
+def _sonnet_switch_off(conn: sqlite3.Connection, kind: str, agreed: int, checked: int) -> None:
+    from .curation_points import _get_state, _set_state
+    on, _ = _get_state(conn, SONNET_AUTO_KEY)
+    on.pop(kind, None)
+    _set_state(conn, SONNET_AUTO_KEY, on)
+    off, _ = _get_state(conn, SONNET_AUTO_OFF_KEY)
+    off[kind] = {"at": _now(), "agreed": agreed, "checked": checked}
+    _set_state(conn, SONNET_AUTO_OFF_KEY, off)
+
+
+def _pair(conn, table: str, a_col: str, b_col: str, a: int, b: int, verdict: str) -> dict:
+    prev = conn.execute(f"SELECT verdict FROM {table} WHERE {a_col} = ? AND {b_col} = ?",
+                        (a, b)).fetchone()
+    conn.execute(
+        f"""INSERT INTO {table} ({a_col}, {b_col}, origin, verdict, created_at)
+            VALUES (?, ?, 'curator', ?, ?)
+            ON CONFLICT ({a_col}, {b_col}) DO UPDATE SET verdict = excluded.verdict""",
+        (a, b, verdict, _now()))
+    return {"kind": "pair", "table": table,
+            "pairs": [{"a": a, "b": b, "prev": prev[0] if prev else None}]}
+
+
+def _bukan(conn, kind: str, event_id: int, prop: dict) -> dict:
+    """What answerPoint writes for "Bukan" (pembicara goes through _speaker)."""
+    if kind == "peristiwa":
+        return _pair(conn, "record_links", "record_id", "peristiwa_id",
+                     event_id, prop["peristiwa_id"], "rejected")
+    if kind == "lini":
+        return _pair(conn, "followup_links", "earlier_id", "later_id",
+                     prop["earlier_id"], prop["later_id"], "rejected")
+    fig = prop["figure_id"]
+    if kind == "terkait":
+        prev = conn.execute("SELECT role, source, quotes, assigned_by FROM record_figures "
+                            "WHERE event_id = ? AND figure_id = ?", (event_id, fig)).fetchone()
+        conn.execute(
+            """INSERT INTO record_figures (event_id, figure_id, role, source, quotes, assigned_by)
+               VALUES (?, ?, 'removed', 'point', 0, 'point')
+               ON CONFLICT (event_id, figure_id) DO UPDATE SET role = 'removed', assigned_by = 'point'""",
+            (event_id, fig))
+        return {"kind": "terkait", "rows": [{"figure": fig, "prev": dict(prev) if prev else None}]}
+    if kind == "tentang":
+        q = prop["quote_id"]
+        prev = conn.execute("SELECT status, band, assigned_by, created_at FROM quote_subjects "
+                            "WHERE quote_id = ? AND figure_id = ?", (q, fig)).fetchone()
+        conn.execute(
+            """INSERT INTO quote_subjects (quote_id, figure_id, status, assigned_by, created_at)
+               VALUES (?, ?, 'rejected', 'point', ?)
+               ON CONFLICT (quote_id, figure_id) DO UPDATE SET status = 'rejected', assigned_by = 'point'""",
+            (q, fig, _now()))
+        return {"kind": "tentang", "quote_id": q,
+                "rows": [{"figure": fig, "prev": dict(prev) if prev else None}]}
+    raise ValueError(f"no Bukan for kind {kind}")
+
+
+def _speaker(conn, prop: dict, target: str | None, point_id: int) -> dict:
+    """The point's quotes given to `target` (None: no one tracked), as
+    answerPoint's Koreksi does: on a check, the quotes the pipeline gave the
+    proposed figure; otherwise those still without a speaker."""
+    from .curation_points import replace_shown_quotes, teach_speaker
+    ids = json.dumps(prop.get("quote_ids") or [])
+    if prop.get("check"):
+        waiting = conn.execute(
+            """SELECT id, figure_id, assigned_by FROM event_quotes
+                WHERE id IN (SELECT value FROM json_each(?)) AND COALESCE(assigned_by, 'auto') = 'auto'
+                  AND figure_id = ?""", (ids, prop.get("figure_id"))).fetchall()
+    else:
+        waiting = conn.execute(
+            """SELECT id, figure_id, assigned_by FROM event_quotes
+                WHERE id IN (SELECT value FROM json_each(?)) AND COALESCE(assigned_by, 'auto') = 'auto'
+                  AND figure_id IS NULL""", (ids,)).fetchall()
+    moved = [q["id"] for q in waiting]
+    conn.execute("UPDATE event_quotes SET figure_id = ?, assigned_by = 'point' "
+                 "WHERE id IN (SELECT value FROM json_each(?))", (target, json.dumps(moved)))
+    return {"kind": "quotes", "ids": moved,
+            "prev": [{"figure_id": q["figure_id"], "assigned_by": q["assigned_by"]} for q in waiting],
+            "shown": replace_shown_quotes(conn, moved, target),
+            "lesson": teach_speaker(conn, prop, target, point_id, "sonnet")}
+
+
+def sonnet_ruling(kind: str, prop: dict, review) -> tuple[str, str | None] | None:
+    """(answer, correction) that Sonnet's review gives the point, as the bot's
+    🤖 button does; None when it has none to stand by. For pembicara the
+    correction is the speaker's figure id, or None for no one tracked."""
+    if review["answer"] not in ("ya", "bukan"):
+        return None
+    if kind != "pembicara":
+        return review["answer"], None
+    mine = review["figure_id"] if review["answer"] == "ya" else None
+    if mine == prop.get("figure_id"):
+        return "ya", None
+    return "koreksi", mine
+
+
+def apply_sonnet(conn: sqlite3.Connection) -> dict[str, int]:
+    """Apply Sonnet's answers to the open points of the kinds switched on, in
+    their proven bands, leaving every SPOT_CHECK_EVERY-th open as a spot
+    check. Kinds whose checks fell below the gate are switched off first."""
+    from collections import Counter
+
+    from .curation_points import _YES, _is_spot_check, _keeps_up
+    on = sonnet_auto_kinds(conn)
+    stats: Counter = Counter()
+    for kind, since in list(on.items()):
+        agreed, checked = sonnet_checks(conn, kind, since)
+        if not _keeps_up(agreed, checked):
+            _sonnet_switch_off(conn, kind, agreed, checked)
+            del on[kind]
+            stats[f"sonnet_off_{kind}"] = 1
+    measured = agreement(conn) if on else {}
+    now = _now()
+    for kind in on:
+        proven = proven_bands(measured.get(kind, {}))
+        if not proven:
+            continue
+        for p in conn.execute(
+            """SELECT p.id, p.key, p.event_id, p.proposal, r.answer, r.figure_id, r.confidence
+                 FROM curation_points p JOIN point_reviews r ON r.point_id = p.id AND r.proposal = p.proposal
+                WHERE p.kind = ? AND p.status = 'open' AND p.spot_check = 0 AND r.wrong_at IS NULL""",
+            (kind,),
+        ).fetchall():
+            if p["confidence"] not in proven:
+                continue
+            prop = json.loads(p["proposal"])
+            ruling = sonnet_ruling(kind, prop, p)
+            if ruling is None:
+                continue
+            answer, correction = ruling
+            if correction is not None and not conn.execute(
+                    "SELECT 1 FROM figures WHERE id = ? AND active = 1", (correction,)).fetchone():
+                continue  # a figure merged or retired since the review
+            if _is_spot_check(p["key"]):
+                conn.execute("UPDATE curation_points SET spot_check = ? WHERE id = ?", (SONNET_SPOT, p["id"]))
+                stats[f"sonnet_spot_{kind}"] += 1
+                continue
+            label = None
+            if answer == "ya":
+                undo = _YES[kind](conn, p["event_id"], prop, p["id"])
+            elif kind == "pembicara":
+                undo = _speaker(conn, prop, correction, p["id"])
+                label = (conn.execute("SELECT name FROM figures WHERE id = ?", (correction,)).fetchone()[0]
+                         if correction else "bukan tokoh yang dilacak")
+            else:
+                undo = _bukan(conn, kind, p["event_id"], prop)
+            conn.execute(
+                "UPDATE curation_points SET status = 'auto', answer = ?, answered_by = 'auto', "
+                "answered_at = ? WHERE id = ?",
+                (json.dumps({"label": label, "undo": undo, "by": "sonnet", "sonnet": answer},
+                            ensure_ascii=False), now, p["id"]))
+            stats[f"sonnet_{answer}_{kind}"] += 1
+    conn.commit()
+    return dict(stats)
