@@ -11,7 +11,12 @@ article for a speaker, and answers each point. Its answer:
   - is measured against every point the curator answered (agreement(), kept
     in pipeline_state 'sonnet_agreement'), per kind, with the same gate as
     auto-answering: AUTO_MIN_ANSWERS at AUTO_MIN_AGREEMENT;
-  - is what auto-answering will apply once a kind clears that gate.
+  - is applied by apply_sonnet() once a kind is switched on and clears that
+    gate;
+  - for a speaker no tracked figure fits, names them: resolve_names() turns
+    the answer into that figure's once one is tracked under the name, and
+    feed_candidates() puts the rest in /kandidat, ahead of names only
+    mentioned (candidate_review.speaks).
 
 Tested against the curator's answers before this was built (Dec 2026):
 pembicara 11/11 (with the full article; 7/11 from the paragraph alone),
@@ -553,3 +558,95 @@ def apply_sonnet(conn: sqlite3.Connection) -> dict[str, int]:
             stats[f"sonnet_{answer}_{kind}"] += 1
     conn.commit()
     return dict(stats)
+
+
+# ---------------------------------------------------------------------------
+# Speakers Sonnet names who are not in the roster it was shown
+#
+# For a speaker, Sonnet sees only the tracked figures the quote's own wording
+# points to (_Roster). Asked about "Wakil Ketua MPR", it may name Bambang
+# Wuryanto, tracked, and still answer "bukan" because he was not on its list.
+# And a speaker who really is untracked is exactly the person worth tracking:
+# someone the coverage quotes, not only mentions.
+
+_SPEAKERS_SQL = """
+    SELECT r.point_id, r.name, r.role, r.reason, p.event_id, p.article_id,
+           a.source, a.published_at
+      FROM point_reviews r
+      JOIN curation_points p ON p.id = r.point_id AND p.proposal = r.proposal
+      LEFT JOIN articles a ON a.id = p.article_id
+     WHERE p.kind = 'pembicara' AND r.answer = 'bukan'
+       AND r.name IS NOT NULL AND trim(r.name) != ''
+"""
+
+
+def _tracked(conn: sqlite3.Connection):
+    """A function: a name -> the active figure it is, by name, alias or address."""
+    from .mentions import _same_as_tracked, _tracked_terms, slugify
+    terms = _tracked_terms(conn)
+    ids = {r[0] for r in conn.execute("SELECT id FROM figures WHERE active = 1")}
+
+    def find(name: str) -> str | None:
+        n = " ".join(name.split())
+        slug = slugify(n)
+        return terms.get(n.lower()) or (slug if slug in ids else None) or _same_as_tracked(n, terms)
+    return find
+
+
+def resolve_names(conn: sqlite3.Connection) -> int:
+    """Speakers Sonnet named who are tracked after all (left off its list, or
+    made a figure since) become its answer "ya, this figure". Returns how many."""
+    find = _tracked(conn)
+    n = 0
+    for r in conn.execute(_SPEAKERS_SQL).fetchall():
+        fig = find(r["name"])
+        if fig is None:
+            continue
+        conn.execute(
+            "UPDATE point_reviews SET answer = 'ya', figure_id = ?, reason = ? WHERE point_id = ?",
+            (fig, f"{r['reason'] or ''} (Nama {r['name']} cocok dengan tokoh yang dilacak.)".strip(),
+             r["point_id"]))
+        n += 1
+    conn.commit()
+    return n
+
+
+def speakers(conn: sqlite3.Connection) -> dict[str, dict]:
+    """{slug: {"name", "records"}}: untracked people Sonnet heard speak, and in
+    how many records."""
+    from .mentions import slugify
+    out: dict[str, dict] = {}
+    for r in conn.execute(_SPEAKERS_SQL):
+        slug = slugify(r["name"])
+        if not slug:
+            continue
+        s = out.setdefault(slug, {"name": " ".join(r["name"].split()), "records": set()})
+        s["records"].add(r["event_id"])
+    return {k: {"name": v["name"], "records": len(v["records"])} for k, v in out.items()}
+
+
+def feed_candidates(conn: sqlite3.Connection) -> dict[str, int]:
+    """Each untracked speaker Sonnet named becomes a candidate figure, with the
+    article they speak in as a mention (role as Sonnet read it), so /kandidat
+    asks about them. A name the curator rejected is not offered again."""
+    from .mentions import slugify
+    stats = {"candidates": 0, "mentions": 0}
+    for r in conn.execute(_SPEAKERS_SQL).fetchall():
+        name = " ".join(r["name"].split())
+        slug = slugify(name)
+        if not slug or r["article_id"] is None:
+            continue
+        row = conn.execute("SELECT status FROM figure_candidates WHERE slug = ?", (slug,)).fetchone()
+        if row is None:
+            conn.execute("INSERT INTO figure_candidates (slug, name, status) VALUES (?, ?, 'candidate')",
+                         (slug, name))
+            stats["candidates"] += 1
+        elif row["status"] != "candidate":
+            continue  # rejected, ignored, or already folded into a figure
+        stats["mentions"] += conn.execute(
+            """INSERT OR IGNORE INTO figure_mentions (slug, article_id, role, org_name, source, seen_at)
+               VALUES (?, ?, ?, NULL, ?, ?)""",
+            (slug, r["article_id"], (r["role"] or "").strip() or None, r["source"], r["published_at"]),
+        ).rowcount
+    conn.commit()
+    return stats

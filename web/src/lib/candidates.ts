@@ -57,6 +57,8 @@ export interface CandidateRow {
   decided_at: string | null;
   applied_at: string | null;
   notes: string | null;
+  /** Records Sonnet heard them speak in (jejak/point_review.py): these come first. */
+  speaks: number;
 }
 
 export type CandidateFilter = "undecided" | "promote" | "reject" | "all";
@@ -121,6 +123,18 @@ function parseHeadlines(raw: string | null): CandidateHeadline[] {
   }
 }
 
+let speaksReady = false;
+
+/** candidate_review.speaks, added here if the pipeline has not run since it was. */
+async function ensureSpeaks(): Promise<void> {
+  if (speaksReady) return;
+  const cols = await query<{ name: string }>(`PRAGMA table_info(candidate_review)`);
+  if (cols.length && !cols.some((c) => c.name === "speaks")) {
+    await lrun(`ALTER TABLE candidate_review ADD COLUMN speaks INTEGER NOT NULL DEFAULT 0`);
+  }
+  speaksReady = true;
+}
+
 export async function getCandidates(
   filter: CandidateFilter = "undecided",
   limit = 300
@@ -132,13 +146,14 @@ export async function getCandidates(
     all: "TRUE",
   }[filter];
 
+  await ensureSpeaks();
   const rows = await query<RawRow>(
     `SELECT slug, name, outlets, mentions, role, headlines,
             records, verdict, full_name, aliases, curated_role, curated_slug,
-            decided_at, applied_at, notes
+            decided_at, applied_at, notes, speaks
        FROM candidate_review
       WHERE ${where}
-      ORDER BY outlets DESC, mentions DESC, name
+      ORDER BY speaks DESC, outlets DESC, mentions DESC, name
       LIMIT ?`,
     [limit]
   );
@@ -151,10 +166,11 @@ export async function getCandidates(
 
 /** One name of the queue, whatever its verdict; null if there is no such row. */
 export async function getCandidate(slug: string): Promise<CandidateRow | null> {
+  await ensureSpeaks();
   const [r] = await query<RawRow>(
     `SELECT slug, name, outlets, mentions, role, headlines,
             records, verdict, full_name, aliases, curated_role, curated_slug,
-            decided_at, applied_at, notes
+            decided_at, applied_at, notes, speaks
        FROM candidate_review WHERE slug = ?`,
     [slug]
   );

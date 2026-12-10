@@ -282,6 +282,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "review-points":
             from . import point_review
             print("review-points:", point_review.review_points(conn, args.budget))
+            # Speakers it named: tracked after all, or new names for /kandidat.
+            print("speakers:", {"resolved": point_review.resolve_names(conn),
+                                **point_review.feed_candidates(conn)})
+            from . import candidate_queue
+            print("names queue:", candidate_queue.refresh(conn))
+            conn.commit()
             # After reviewing, so this run's answers are applied in this run.
             print("sonnet-auto:", point_review.apply_sonnet(conn))
         if args.cmd == "kurasi":

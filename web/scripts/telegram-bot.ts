@@ -1164,6 +1164,8 @@ async function candidateCard(s: State, c: CandidateRow, note = ""): Promise<[str
     `<b>👤 KANDIDAT TOKOH</b> · ${c.outlets} media · ${c.mentions}× disebut`,
     `<b>${esc(c.name)}</b>${c.role ? ` · <i>${esc(c.role)}</i>` : ""}`,
   ];
+  // Quoted, not only mentioned: Sonnet found them speaking (jejak/point_review.py).
+  if (c.speaks) lines.push(`🗣 <b>Berbicara di ${c.speaks} catatan</b> (menurut Sonnet); kutipannya menunggu tokoh ini.`);
   // The same sentence comes from several articles: once is enough.
   const seen = [...new Map(c.headlines.map((h) => [plain(h.context ?? h.title), h] as const)).entries()]
     .filter(([t]) => t)
