@@ -211,11 +211,18 @@ def _due(conn: sqlite3.Connection, limit: int) -> list[sqlite3.Row]:
 
 def review_points(conn: sqlite3.Connection, budget: int | None = None) -> dict:
     """Ask Sonnet up to `budget` due points; stops early when Claude is off
-    (out of usage, not signed in): the next run carries on."""
+    (out of usage, not signed in) or the pipeline has spent its Claude
+    allowance for this usage window (llm.WINDOW_USD): the next run carries
+    on, newest points first."""
     budget = REVIEW_BUDGET if budget is None else budget
     stats = {"reviewed": 0, "failed": 0, "left": 0}
     if llm.ENGINE != "claude" or llm.claude_bin() is None:
         stats["skipped"] = "Claude is not the engine or the CLI is missing"
+        return stats
+    llm.prune()
+    if llm.over_budget():
+        stats["stopped"] = f"Claude allowance spent (${llm.spent():.2f} in {llm.WINDOW_HOURS} h)"
+        stats["left"] = len(_due(conn, 1_000_000))
         return stats
     due = _due(conn, budget)
     roster = _Roster(conn)
@@ -228,6 +235,10 @@ def review_points(conn: sqlite3.Connection, budget: int | None = None) -> dict:
     streak = 0
     with ThreadPoolExecutor(PARALLEL) as pool:
         for i in range(0, len(jobs), PARALLEL):
+            if llm.over_budget():
+                stats["stopped"] = f"Claude allowance spent (${llm.spent():.2f} in {llm.WINDOW_HOURS} h)"
+                print(f"review: {stats['stopped']}; the rest waits for a later run")
+                break
             chunk = jobs[i:i + PARALLEL]
             futs = [pool.submit(_ask, ev, q) for _, ev, q in chunk]
             for (p, _, _), f in zip(chunk, futs):
@@ -255,6 +266,7 @@ def review_points(conn: sqlite3.Connection, budget: int | None = None) -> dict:
                 print("review: Claude keeps failing; the rest waits for the next run")
                 break
     stats["left"] = len(_due(conn, 1_000_000))
+    stats["claude_usd_5h"] = round(llm.spent(), 2)
     stats["agreement"] = store_agreement(conn)
     return stats
 

@@ -67,3 +67,4 @@ scripts/*.log.prev
 # Telegram bot build (npm run telegram-bot)
 web/.telegram-bot/
 scripts/telegram_bot.log
+claude_usage.jsonl
