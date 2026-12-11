@@ -15,9 +15,11 @@ article for a speaker, and answers each point. Its answer:
     answers straight away (TRUSTED_BANDS, the curator's call, Dec 2026),
     sedang ones once that band clears the gate;
   - for a speaker no tracked figure fits, names them: resolve_names() turns
-    the answer into that figure's once one is tracked under the name, and
-    feed_candidates() puts the rest in /kandidat, ahead of names only
-    mentioned (candidate_review.speaks).
+    the answer into that figure's once one is tracked under the name;
+    create_speakers() makes each other full name a figure of its own, hidden
+    until list_speakers() finds them in LIST_MIN_RECORDS records; and
+    feed_candidates() puts what is left (single names) in /kandidat, ahead of
+    names only mentioned (candidate_review.speaks).
 
 Tested against the curator's answers before this was built (Dec 2026):
 pembicara 11/11 (with the full article; 7/11 from the paragraph alone),
@@ -632,6 +634,164 @@ def speakers(conn: sqlite3.Connection) -> dict[str, dict]:
         s = out.setdefault(slug, {"name": " ".join(r["name"].split()), "records": set()})
         s["records"].add(r["event_id"])
     return {k: {"name": v["name"], "records": len(v["records"])} for k, v in out.items()}
+
+
+# Ranks, titles and honorifics an article puts before a name ("Kapolres AKBP
+# Budi", "Prof. Dr. Ir. Siti"): not part of who the person is.
+_NAME_TITLES = {
+    "akbp", "akp", "kompol", "kombes", "kombespol", "pol", "irjen", "brigjen", "komjen",
+    "jenderal", "jend", "letjen", "mayjen", "marsekal", "marsda", "marsma", "laksamana",
+    "laksda", "laksma", "kolonel", "letkol", "mayor", "kapten", "lettu", "letda", "iptu",
+    "ipda", "aiptu", "aipda", "bripka", "brigpol", "brigadir", "bripda", "briptu", "serka",
+    "prof", "dr", "drs", "dra", "ir", "h", "hj", "kh", "habib", "tgh", "bapak", "ibu", "pak", "bu",
+    "rer", "nat", "med", "hc",
+}
+# Degrees after a name ("Siti Aminah S.H., M.H.").
+_DEGREE = re.compile(r"^(?:[A-Za-z]{1,4}\.){1,3}[A-Za-z]{0,4}\.?$|^(?:sh|mh|msi|mm|mba|se|st|phd)$", re.I)
+
+# A person Sonnet named as a speaker is listed on the site once they speak in
+# this many records (figures.listed); until then they are tracked but hidden.
+LIST_MIN_RECORDS = 3
+SONNET_LISTED_KEY = "sonnet_listed"
+
+
+def clean_name(name: str) -> str:
+    """A speaker's name without the rank, title or degree written around it."""
+    words = name.replace(",", " ").split()
+    while words and words[0].lower().rstrip(".") in _NAME_TITLES:
+        words.pop(0)
+    while words and _DEGREE.match(words[-1]):
+        words.pop()
+    return " ".join(words)
+
+
+def _same_person(a: str, b: str) -> bool:
+    """"Benny K Harman" and "Benny Kabur Harman", "Deddy Sitorus" and "Deddy
+    Yevri Sitorus", "M Iftitah Sulaiman Suryanagara" and "Iftitah
+    Suryanagara": the same first and last name (a leading Muhammad or Al
+    aside, one letter of spelling allowed), and every word in between the
+    same, its initial, or left out of the shorter one."""
+    x, y = _name_words(a), _name_words(b)
+    if min(len(x), len(y)) < 2 or not _word_like(x[0], y[0]) or not _word_like(x[-1], y[-1]):
+        return False
+    if len(x) != len(y):
+        short, long_ = sorted((x[1:-1], y[1:-1]), key=len)
+        rest = iter(long_)
+        return all(any(_word_like(w, v) for v in rest) for w in short)  # in order
+    return all(_word_like(p, q) or (len(p) == 1 and q.startswith(p)) or (len(q) == 1 and p.startswith(q))
+               for p, q in zip(x, y))
+
+
+_LEADING = {"m", "muh", "moh", "muhammad", "muhamad", "mohammad", "mohamad", "mochamad",
+            "mochammad", "al"}
+
+
+def _name_words(name: str) -> list[str]:
+    words = [w.lower().rstrip(".") for w in name.split()]
+    while len(words) > 2 and words[0] in _LEADING:
+        words.pop(0)
+    return words
+
+
+def _word_like(p: str, q: str) -> bool:
+    """The same word, or at five letters or more one letter apart (Yevri,
+    Yevry)."""
+    if p == q:
+        return True
+    if min(len(p), len(q)) < 5 or abs(len(p) - len(q)) > 1:
+        return False
+    if len(p) == len(q):
+        return sum(c != d for c, d in zip(p, q)) == 1
+    short, long_ = sorted((p, q), key=len)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
+def _speaker_is(conn, point_id: int, figure_id: str, note: str) -> None:
+    conn.execute(
+        "UPDATE point_reviews SET answer = 'ya', figure_id = ?, "
+        "reason = trim(coalesce(reason, '') || ' ' || ?) WHERE point_id = ?",
+        (figure_id, note, point_id))
+
+
+def create_speakers(conn: sqlite3.Connection) -> dict[str, int]:
+    """Each untracked speaker Sonnet named becomes a figure of their own,
+    hidden (figures.listed = 0, origin 'sonnet') until list_speakers() finds
+    them in LIST_MIN_RECORDS records, and Sonnet's answer becomes "ya, this
+    figure", so applying it moves the quotes to them.
+
+    The name is taken without rank or title, and joins a figure it already is:
+    a tracked one written longer or shorter, or a hidden one with initials for
+    a middle name. A single word names no one; a name the curator turned down,
+    or an address a retired figure holds, stays out. Those go to /kandidat as
+    before (feed_candidates)."""
+    from .mentions import _add_alias, slugify
+    find = _tracked(conn)
+    # Every active figure by name, for _same_person; only hidden ones (made
+    # by Sonnet) learn a new spelling as an alias.
+    known = [(r[0], r[1]) for r in conn.execute("SELECT id, name FROM figures WHERE active = 1")]
+    made = {r[0] for r in conn.execute(
+        "SELECT id FROM figures WHERE origin = 'sonnet' AND active = 1")}
+    stats = {"created": 0, "joined": 0}
+    now = _now()
+    for r in conn.execute(_SPEAKERS_SQL).fetchall():
+        raw = " ".join(r["name"].split())
+        name = clean_name(raw)
+        if len(name.split()) < 2:
+            continue
+        fig = find(name) or next((fid for fid, n in known if _same_person(n, name)), None)
+        if fig is not None:
+            # A hidden figure learns the spelling; a tracked one is left as
+            # the curator has it.
+            if fig in made:
+                _add_alias(conn, fig, name)
+            _speaker_is(conn, r["point_id"], fig, f"(Nama {raw} cocok dengan tokoh {fig}.)")
+            stats["joined"] += 1
+            continue
+        slug = slugify(name)
+        if not slug or conn.execute("SELECT 1 FROM figures WHERE id = ?", (slug,)).fetchone():
+            continue  # an address a retired figure holds
+        cand = conn.execute("SELECT status FROM figure_candidates WHERE slug = ?", (slug,)).fetchone()
+        if cand is not None and cand["status"] in ("rejected", "ignored"):
+            continue
+        aliases = sorted({name, raw})
+        conn.execute(
+            """INSERT INTO figures (id, name, role, aliases, active, origin, created_at, listed)
+               VALUES (?, ?, ?, ?, 1, 'sonnet', ?, 0)""",
+            (slug, name, (r["role"] or "").strip(), json.dumps(aliases, ensure_ascii=False), now))
+        conn.execute(
+            """INSERT INTO figure_candidates (slug, name, status, promoted_at) VALUES (?, ?, 'tracked', ?)
+               ON CONFLICT (slug) DO UPDATE SET status = 'tracked', promoted_at = excluded.promoted_at""",
+            (slug, name, now))
+        known.append((slug, name))
+        made.add(slug)
+        _speaker_is(conn, r["point_id"], slug, f"(Dibuat sebagai tokoh tersembunyi: {name}.)")
+        stats["created"] += 1
+    conn.commit()
+    return stats
+
+
+def list_speakers(conn: sqlite3.Connection) -> dict[str, int]:
+    """Show the hidden speakers who now speak, or are Terkait, in
+    LIST_MIN_RECORDS records; 'sonnet_listed' keeps who was listed when."""
+    from .curation_points import _get_state, _set_state
+    hidden = [r[0] for r in conn.execute(
+        "SELECT id FROM figures WHERE origin = 'sonnet' AND active = 1 AND listed = 0")]
+    listed, _ = _get_state(conn, SONNET_LISTED_KEY)
+    n = 0
+    for fid in hidden:
+        (records,) = conn.execute(
+            """SELECT count(*) FROM (
+                 SELECT event_id FROM event_quotes WHERE figure_id = ?
+                 UNION SELECT event_id FROM record_figures WHERE figure_id = ? AND role != 'removed')""",
+            (fid, fid)).fetchone()
+        if records >= LIST_MIN_RECORDS:
+            conn.execute("UPDATE figures SET listed = 1 WHERE id = ?", (fid,))
+            listed[fid] = _now()
+            n += 1
+    if n:
+        _set_state(conn, SONNET_LISTED_KEY, listed)
+    conn.commit()
+    return {"listed": n, "hidden": len(hidden) - n}
 
 
 def feed_candidates(conn: sqlite3.Connection) -> dict[str, int]:

@@ -223,7 +223,12 @@ CREATE TABLE IF NOT EXISTS figures (
     education  TEXT,                       -- JSON [{year?, detail}]
     sources    TEXT,                       -- JSON [{label, url}]
     cv_checked_at TEXT,                    -- when the sources were read (ISO date)
-    cv_curated INTEGER NOT NULL DEFAULT 0
+    cv_curated INTEGER NOT NULL DEFAULT 0,
+    -- 0: tracked but kept off the site. A person Sonnet named as a speaker
+    -- (origin 'sonnet') starts hidden and is listed once they speak in
+    -- point_review.LIST_MIN_RECORDS records; sync_to_neon sends them inactive
+    -- until then.
+    listed     INTEGER NOT NULL DEFAULT 1
 );
 
 -- People discovered in the coverage, before any decision to track them.
@@ -695,6 +700,7 @@ _MIGRATIONS = {
         ("sources", "TEXT"),
         ("cv_checked_at", "TEXT"),
         ("cv_curated", "INTEGER NOT NULL DEFAULT 0"),
+        ("listed", "INTEGER NOT NULL DEFAULT 1"),
     ],
     "articles": [
         ("body", "TEXT"),
