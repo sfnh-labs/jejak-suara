@@ -16,6 +16,15 @@ Settings:
   - JEJAK_CLAUDE_EFFORT  default: high
   - JEJAK_CLAUDE_BIN     the claude executable, when not on PATH or in
                          ~/.local/bin (launchd starts jobs with a bare PATH)
+  - JEJAK_CLAUDE_WINDOW_USD  the most the pipeline spends on Claude in any
+                         5 hours, the length of a Claude usage window,
+                         counted at API prices (default 3; 0 = no cap)
+
+Every call's cost, as `claude -p` reports it, goes to claude_usage.jsonl
+beside jejak.db. Once the last 5 hours reach the cap, Claude is off for
+the rest of the run: summaries fall back to Ollama, and the point review
+stops and carries on in a later run. Only the pipeline's own calls count,
+not interactive Claude Code sessions, which share the same plan.
 """
 from __future__ import annotations
 
@@ -23,6 +32,8 @@ import json
 import os
 import shutil
 import subprocess
+import threading
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -32,10 +43,66 @@ CLAUDE_EFFORT = os.environ.get("JEJAK_CLAUDE_EFFORT", "high")
 CLAUDE_TIMEOUT = 300
 # Consecutive failures after which Claude is left alone for the rest of the run.
 MAX_FAILURES = 3
+WINDOW_HOURS = 5
+WINDOW_USD = float(os.environ.get("JEJAK_CLAUDE_WINDOW_USD", "3"))
+LEDGER = Path(__file__).resolve().parent.parent.joinpath("jejak.db").resolve().parent / "claude_usage.jsonl"
+KEEP_DAYS = 2
+_ledger_lock = threading.Lock()
 
 
 class ClaudeUnavailable(RuntimeError):
     """Claude could not answer this call."""
+
+
+class OverBudget(ClaudeUnavailable):
+    """The pipeline has spent its Claude allowance for this usage window."""
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _record(cost: float, model: str) -> None:
+    line = json.dumps({"at": _now().isoformat(timespec="seconds"), "usd": round(cost, 6), "model": model})
+    with _ledger_lock, open(LEDGER, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
+def _entries() -> list[dict]:
+    try:
+        lines = LEDGER.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            e = json.loads(line)
+            out.append({"at": datetime.fromisoformat(e["at"]), "usd": float(e["usd"]),
+                        "model": e.get("model", "")})
+        except (ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
+def spent(hours: float = WINDOW_HOURS) -> float:
+    """What the pipeline's Claude calls cost in the last `hours`, at API prices."""
+    since = _now() - timedelta(hours=hours)
+    return sum(e["usd"] for e in _entries() if e["at"] >= since)
+
+
+def over_budget() -> bool:
+    return WINDOW_USD > 0 and spent() >= WINDOW_USD
+
+
+def prune() -> None:
+    """Drop ledger lines older than KEEP_DAYS; the window needs only hours."""
+    since = _now() - timedelta(days=KEEP_DAYS)
+    with _ledger_lock:
+        kept = [e for e in _entries() if e["at"] >= since]
+        if LEDGER.exists():
+            LEDGER.write_text("".join(json.dumps({"at": e["at"].isoformat(timespec="seconds"),
+                                                  "usd": e["usd"], "model": e["model"]}) + "\n"
+                                      for e in kept), encoding="utf-8")
 
 
 class _State:
@@ -61,6 +128,8 @@ def claude_chat(messages: list[dict], schema: dict | None = None, effort: str | 
     exe = claude_bin()
     if not exe:
         raise ClaudeUnavailable("the claude CLI is not installed or not on PATH")
+    if over_budget():
+        raise OverBudget(f"spent ${spent():.2f} of ${WINDOW_USD:.2f} in the last {WINDOW_HOURS} hours")
     system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
     user = "\n\n".join(m["content"] for m in messages if m["role"] != "system")
     cmd = [exe, "-p", "--output-format", "json", "--model", CLAUDE_MODEL,
@@ -79,9 +148,11 @@ def claude_chat(messages: list[dict], schema: dict | None = None, effort: str | 
         r = json.loads(p.stdout)
     except ValueError as e:
         raise ClaudeUnavailable(f"exit {p.returncode}: {(p.stderr or p.stdout).strip()[:200]}") from e
+    used = list((r.get("modelUsage") or {}).keys())
+    if r.get("total_cost_usd"):
+        _record(float(r["total_cost_usd"]), used[0] if used else CLAUDE_MODEL)
     if r.get("is_error"):
         raise ClaudeUnavailable(f"{r.get('subtype')}: {str(r.get('result'))[:200]}")
-    used = list((r.get("modelUsage") or {}).keys())
     out = {"message": {"content": (r.get("result") or "").strip()},
            "model": f"claude/{used[0] if used else CLAUDE_MODEL}"}
     if schema:
@@ -102,7 +173,7 @@ def chat(messages: list[dict], fallback: Callable[[list[dict]], dict], fallback_
         except ClaudeUnavailable as e:
             state.failures += 1
             missing = claude_bin() is None
-            if missing or state.failures >= MAX_FAILURES:
+            if missing or isinstance(e, OverBudget) or state.failures >= MAX_FAILURES:
                 state.down = str(e)
                 print(f"llm: Claude off for the rest of this run ({e}); using {fallback_model}")
             else:

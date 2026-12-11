@@ -127,3 +127,15 @@ def test_nothing_is_asked_when_claude_is_not_the_engine(conn, monkeypatch):
     _point(conn, 1, "pembicara", 1, {"speaker": "OSO", "quote_ids": [10], "figure_id": None})
     monkeypatch.setattr(llm, "ENGINE", "ollama")
     assert point_review.review_points(conn, 10)["reviewed"] == 0
+
+
+def test_the_review_stops_when_the_window_allowance_is_spent(conn, monkeypatch):
+    prop = {"quote_id": 10, "figure_id": "prabowo", "name": "Prabowo", "quote": "Kami siap."}
+    for i in range(1, 9):
+        _point(conn, i, "tentang", 1, prop)
+    monkeypatch.setattr(llm, "WINDOW_USD", 1.0)
+    llm._record(1.5, "claude-sonnet-5-5")
+    asked: list = []
+    monkeypatch.setattr(point_review, "_ask", lambda *a: asked.append(a))
+    out = point_review.review_points(conn, 10)
+    assert not asked and out["reviewed"] == 0 and out["left"] == 8 and "spent" in out["stopped"]
