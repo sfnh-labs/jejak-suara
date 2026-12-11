@@ -285,13 +285,16 @@ def sync_figures(pg, sqlite: sqlite3.Connection) -> int:
     """
     load_figures(sqlite)  # seeds the roster from figures.toml on a fresh db
     # Retired figures go too, flagged inactive. Sending only the active ones
-    # left a figure switched off in the pipeline still live on the site.
+    # left a figure switched off in the pipeline still live on the site. A
+    # figure not yet listed (a speaker Sonnet named, below
+    # point_review.LIST_MIN_RECORDS) goes inactive the same way.
     rows = [
-        (r["id"], r["name"], r["role"] or "", r["aliases"] or "[]", bool(r["active"]),
+        (r["id"], r["name"], r["role"] or "", r["aliases"] or "[]",
+         bool(r["active"]) and bool(r["listed"]),
          r["positions"], r["bio"], r["facts"], r["education"], r["sources"],
          r["cv_checked_at"])
         for r in sqlite.execute(
-            "SELECT id, name, role, aliases, active, positions, bio, facts, "
+            "SELECT id, name, role, aliases, active, listed, positions, bio, facts, "
             "education, sources, cv_checked_at FROM figures")
     ]
     if not rows:

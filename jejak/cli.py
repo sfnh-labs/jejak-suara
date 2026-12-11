@@ -282,14 +282,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "review-points":
             from . import point_review
             print("review-points:", point_review.review_points(conn, args.budget))
-            # Speakers it named: tracked after all, or new names for /kandidat.
+            # Speakers it named: tracked after all, made hidden figures, or
+            # (a single name, a name turned down) left for /kandidat.
             print("speakers:", {"resolved": point_review.resolve_names(conn),
+                                **point_review.create_speakers(conn),
                                 **point_review.feed_candidates(conn)})
             from . import candidate_queue
             print("names queue:", candidate_queue.refresh(conn))
             conn.commit()
             # After reviewing, so this run's answers are applied in this run.
             print("sonnet-auto:", point_review.apply_sonnet(conn))
+            # After applying, so quotes moved this run count toward the bar.
+            print("speakers listed:", point_review.list_speakers(conn))
         if args.cmd == "kurasi":
             from . import kurasi
             print("kurasi:", kurasi.run_stage(conn))

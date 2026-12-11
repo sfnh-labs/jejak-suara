@@ -26,9 +26,12 @@ import type {
  * IS DISTINCT FROM, not `<>`: a plain inequality is NULL for the untouched
  * rows, which is every event nobody has curated yet, and would hide the site.
  */
+// An owner sent inactive (retired, or a speaker not yet listed:
+// figures.listed in jejak.db) keeps their records off the site too.
 export const LIVE = (alias: string) =>
   `${alias}.status IN ('new', 'summarized', 'approved')
    AND ${alias}.curated IS DISTINCT FROM 'rejected'
+   AND NOT EXISTS (SELECT 1 FROM figures fo WHERE fo.id = ${alias}.figure_id AND NOT fo.active)
    AND (${alias}.curated IS NOT NULL OR NOT EXISTS (
      SELECT 1 FROM curation_suggestions cs
       WHERE cs.event_id = ${alias}.id AND cs.auto_hide = 1))`;
