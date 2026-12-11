@@ -8,12 +8,16 @@
     {
       "label": "Partai",
       "value": "Gerindra"
+    },
+    {
+      "label": "Dapil",
+      "value": "Sulawesi Tenggara"
     }
   ],
   "positions": [
     {
       "role": "Anggota DPR",
-      "org": "Dapil Sulawesi Tenggara",
+      "org": "",
       "period": "2022 – kini"
     },
     {

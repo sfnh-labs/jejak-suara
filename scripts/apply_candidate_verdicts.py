@@ -36,6 +36,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from jejak.mentions import slugify  # noqa: E402
+from jejak.organizations import title  # noqa: E402
 
 DB_PATH = ROOT / "jejak.db"
 
@@ -84,8 +85,7 @@ def _promote(conn: sqlite3.Connection, slug: str, name: str,
     except ValueError:
         positions = []
     if positions:
-        role = " ".join(x for x in (str(positions[0].get("role", "")).strip(),
-                                    str(positions[0].get("org", "")).strip()) if x)
+        role = title(str(positions[0].get("role", "")), str(positions[0].get("org", "")))
 
     now = datetime.now(timezone.utc).isoformat()
     conn.execute(

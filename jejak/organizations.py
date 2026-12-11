@@ -51,6 +51,14 @@ def fold(text: str | None) -> str:
     return " ".join(t.split())
 
 
+def title(role: str | None, org: str | None) -> str:
+    """The one-line title under a name: "Gubernur" + "Pemerintah Provinsi Banten"
+    -> "Gubernur Provinsi Banten". A leading "Pemerintah" is dropped, since the
+    office is held in the province, not in its government."""
+    org = re.sub(r"^pemerintah\s+(?=\S)", "", " ".join((org or "").split()), flags=re.I)
+    return " ".join(x for x in (" ".join((role or "").split()), org) if x)
+
+
 def _aliases(raw: str | None) -> list[str]:
     try:
         value = json.loads(raw or "[]")

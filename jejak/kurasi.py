@@ -18,7 +18,7 @@ import re
 import sqlite3
 from datetime import datetime, timezone
 
-from . import cv_extract, failures, summarize
+from . import cv_extract, failures, organizations, summarize
 
 
 class Refused(Exception):
@@ -334,8 +334,7 @@ def apply_cv(conn, figure_id: str, kept: dict, fresh: bool = True) -> None:
     for src in kept.get("sources", []):
         if not any(x.get("url") == src["url"] for x in sources):
             sources.append(src)
-    title = (" ".join(x for x in (positions[0].get("role", "").strip(),
-                                  positions[0].get("org", "").strip()) if x)
+    title = (organizations.title(positions[0].get("role"), positions[0].get("org"))
              if positions and fresh else None)
     conn.execute(
         "UPDATE figures SET positions = ?, role = COALESCE(?, role), facts = ?, education = ?, "
