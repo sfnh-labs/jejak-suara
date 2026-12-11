@@ -11,8 +11,9 @@ article for a speaker, and answers each point. Its answer:
   - is measured against every point the curator answered (agreement(), kept
     in pipeline_state 'sonnet_agreement'), per kind, with the same gate as
     auto-answering: AUTO_MIN_ANSWERS at AUTO_MIN_AGREEMENT;
-  - is applied by apply_sonnet() once a kind is switched on and clears that
-    gate;
+  - is applied by apply_sonnet() once a kind is switched on: its tinggi
+    answers straight away (TRUSTED_BANDS, the curator's call, Dec 2026),
+    sedang ones once that band clears the gate;
   - for a speaker no tracked figure fits, names them: resolve_names() turns
     the answer into that figure's once one is tracked under the name, and
     feed_candidates() puts the rest in /kandidat, ahead of names only
@@ -347,9 +348,12 @@ def store_agreement(conn: sqlite3.Connection) -> dict[str, str]:
 #
 # A kind the curator switched on in /otomatis (pipeline_state 'sonnet_auto',
 # {kind: when it was switched on}) has Sonnet's answers applied to its open
-# points, in the confidence bands whose agreement with the curator has
-# cleared the same gate as the pipeline's own auto answers (AUTO_MIN_ANSWERS
-# at AUTO_MIN_AGREEMENT, re-checked every run). It applies whatever Sonnet
+# points: those it gave with confidence in TRUSTED_BANDS without waiting for
+# proof, the rest in the bands whose agreement with the curator has cleared
+# the same gate as the pipeline's own auto answers (AUTO_MIN_ANSWERS at
+# AUTO_MIN_AGREEMENT, re-checked every run). The curator chose to trust tinggi
+# up front (Dec 2026): at a few dozen taps a week no band would be proven for
+# months, and the spot checks below still switch a kind off that slips. It applies whatever Sonnet
 # said: Ya, Bukan, or for a speaker the figure it named or "no one tracked".
 #
 # One point in SPOT_CHECK_EVERY is left open instead, marked spot_check =
@@ -366,6 +370,8 @@ def store_agreement(conn: sqlite3.Connection) -> dict[str, str]:
 SONNET_AUTO_KEY = "sonnet_auto"
 SONNET_AUTO_OFF_KEY = "sonnet_auto_off"
 SONNET_SPOT = 2
+# Applied without proof; every other band waits for the gate.
+TRUSTED_BANDS = frozenset({"tinggi"})
 
 
 def proven_bands(stats: dict) -> set[str]:
@@ -373,6 +379,11 @@ def proven_bands(stats: dict) -> set[str]:
     from .curation_points import auto_eligible
     return {b for b, s in (stats.get("bands") or {}).items()
             if auto_eligible(s["agreed"], s["answered"])}
+
+
+def applied_bands(stats: dict) -> set[str]:
+    """The bands apply_sonnet() applies for one kind: trusted plus proven."""
+    return set(TRUSTED_BANDS) | proven_bands(stats)
 
 
 def sonnet_auto_kinds(conn: sqlite3.Connection) -> dict[str, str]:
@@ -502,7 +513,7 @@ def sonnet_ruling(kind: str, prop: dict, review) -> tuple[str, str | None] | Non
 
 def apply_sonnet(conn: sqlite3.Connection) -> dict[str, int]:
     """Apply Sonnet's answers to the open points of the kinds switched on, in
-    their proven bands, leaving every SPOT_CHECK_EVERY-th open as a spot
+    their trusted and proven bands, leaving every SPOT_CHECK_EVERY-th open as a spot
     check. Kinds whose checks fell below the gate are switched off first."""
     from collections import Counter
 
@@ -518,9 +529,7 @@ def apply_sonnet(conn: sqlite3.Connection) -> dict[str, int]:
     measured = agreement(conn) if on else {}
     now = _now()
     for kind in on:
-        proven = proven_bands(measured.get(kind, {}))
-        if not proven:
-            continue
+        proven = applied_bands(measured.get(kind, {}))
         for p in conn.execute(
             """SELECT p.id, p.key, p.event_id, p.proposal, r.answer, r.figure_id, r.confidence
                  FROM curation_points p JOIN point_reviews r ON r.point_id = p.id AND r.proposal = p.proposal

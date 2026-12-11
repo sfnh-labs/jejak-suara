@@ -440,7 +440,7 @@ export interface KindStats {
   sonnet: SonnetAgreement | null;
   /** Sonnet's answers are applied to this kind, in its proven bands. */
   sonnetAuto: boolean;
-  /** Sonnet's confidence levels that have cleared the gate. */
+  /** Sonnet's confidence levels applied when switched on: trusted, or past the gate. */
   sonnetReady: SonnetBand[];
   /** When the pipeline last switched Sonnet's answers off itself, and on what checks. */
   sonnetOff: { at: string; agreed: number; checked: number } | null;
@@ -487,6 +487,7 @@ export async function getKindStats(): Promise<KindStats[] | null> {
       sonnet: sonnet[kind] ?? null,
       sonnetAuto: Boolean(sonnetAuto[kind]),
       sonnetReady: (["tinggi", "sedang"] as SonnetBand[]).filter((b) => {
+        if (SONNET_TRUSTED.includes(b)) return true;
         const s = sonnet[kind]?.bands?.[b];
         return s ? autoEligible(confidenceOf(s.agreed, s.answered)) : false;
       }),
@@ -494,6 +495,9 @@ export async function getKindStats(): Promise<KindStats[] | null> {
     };
   });
 }
+
+/** Applied without proof once a kind is switched on (point_review.TRUSTED_BANDS). */
+const SONNET_TRUSTED: SonnetBand[] = ["tinggi"];
 
 /** {kind: when it was switched on}: kinds Sonnet's answers are applied to (jejak/point_review.py). */
 const SONNET_AUTO_KEY = "sonnet_auto";
