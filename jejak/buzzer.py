@@ -1,319 +1,302 @@
-"""Stage 7 — Buzzer / coordinated-engagement detection.
+"""Buzzer / coordinated-engagement detection.
 
-Analyses individual comments stored by the sentiment stage for patterns
-consistent with coordinated inauthentic behaviour (buzzers, brigading).
+Looks at the comments the sentiment stage stored for patterns of
+coordinated behaviour. It is pattern detection about comments, never a label
+on an account.
 
-Output: per-event `anomaly_score` (0–1) and `anomaly_pct` (0–100) stored in
-`buzzer_signals`. This is always framed as *pattern detection*, never as
-labelling individual accounts as buzzers.
+Signals, each over unique comments (a YouTube comment filed under two
+records is one comment, not an account active on two records):
 
-Methodology:
-  1. Cross-event authorship — same author_id appears across ≥3 events.
-  2. Copypasta — near-identical text from different authors across events.
-  3. Stance extremity — comment stance diverges sharply from event majority.
-  4. Velocity — same author posts across ≥2 events within 1 hour.
-  5. Volume dominance — single author contributes >20 % of an event's comments.
+  copypasta  near-identical text (8+ words) from 3+ different accounts
+  repeat     one account posting the same text (8+ words) under 3+ videos
+  velocity   one account commenting under 3+ different videos within an hour
+  volume     one account writing over 20% of a busy section (20+ comments)
 
-Signals are weighted and combined into a single anomaly_score per event.
+A copypasta or repeat group only counts once the local model has read it
+and judged it a campaign or spam rather than a common phrase people write
+on their own ("Innalilahi wa inna ilaihi raji'un", "Sehat selalu Pak").
+The model only judges these small groups: asked to find coordination in a
+whole comment section, qwen2.5:7b called 48 angry comments about poisoned
+schoolchildren a campaign. Each group is judged once and kept in
+buzzer_groups.
+
+Replaced (Dec 2026): authors on 3+ records, any minority stance
+("extremity"), and copypasta over every pair of 15+ character comments.
+Those flagged 97% of records, mostly regular commenters, disagreement, and
+the same comment filed under two records; copypasta's all-pairs check took
+46 minutes a run.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import sqlite3
-from collections import defaultdict
-from datetime import datetime, timezone
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
 
-# Thresholds — tunable per deployment
-_CROSS_EVENT_MIN = 3          # distinct events before flagged
-_COPYPASTA_SIMILARITY = 85    # rapidfuzz token_sort_ratio threshold
-_VELOCITY_HOURS = 1           # max hours between comments from same author
-_VOLUME_PCT = 20              # max % of event comments from one author
+MIN_WORDS = 8              # shorter texts are too often the same by chance
+MIN_ACCOUNTS = 3           # different accounts writing the same text
+REPEAT_VIDEOS = 3          # videos one account pastes the same text under
+SIMILARITY = 85            # rapidfuzz token_sort_ratio for "near-identical"
+SHINGLE = 4                # words per shingle when finding candidate pairs
+SHINGLE_MAX = 40           # a shingle in more comments than this is a stock phrase
+VELOCITY_VIDEOS = 3
+VELOCITY_WINDOW = timedelta(hours=1)
+VOLUME_PCT = 20
+VOLUME_MIN_COMMENTS = 20
+JUDGE_LIMIT = 60           # groups the model judges per run; the rest wait
 
-# Weights for each signal in the composite score (must sum to ≤1)
-_W = {
-    "cross_event": 0.30,
-    "copypasta": 0.25,
-    "extremity": 0.20,
-    "velocity": 0.15,
-    "volume": 0.10,
-}
+WEIGHTS = {"copypasta": 0.4, "repeat": 0.3, "velocity": 0.2, "volume": 0.1}
+COUNTED = ("kampanye", "spam")  # model verdicts that make a group count
+
+SYSTEM = (
+    "Kamu memeriksa sekelompok komentar YouTube yang isinya hampir sama. Putuskan:\n"
+    "- \"kampanye\": akun-akun berbeda menempelkan pesan yang sama untuk mendorong klaim, "
+    "slogan, promosi, atau serangan tertentu;\n"
+    "- \"spam\": satu akun menempelkan teks yang sama di banyak video (iklan, ajakan, tautan, "
+    "atau teks yang sama berulang);\n"
+    "- \"wajar\": ungkapan umum yang memang ditulis banyak orang sendiri-sendiri, misalnya "
+    "belasungkawa, doa, ucapan selamat, atau reaksi singkat yang lazim.\n"
+    "Jika ragu, pilih \"wajar\". Jawab JSON: {\"verdict\": \"kampanye|spam|wajar\", "
+    "\"reason\": \"satu kalimat\"}"
+)
 
 
-def _get_comments(conn: sqlite3.Connection) -> list[dict]:
-    """Fetch all comments with their event_id, stance, and metadata."""
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _words(text: str) -> list[str]:
+    text = re.sub(r"https?://\S+|@\S+", " ", (text or "").lower())
+    return re.findall(r"[^\W_]+", text)
+
+
+def _get_comments(conn: sqlite3.Connection) -> tuple[list[dict], dict[str, set[int]]]:
+    """Unique comments of approved records, and the records each one is filed under."""
     rows = conn.execute(
-        """SELECT c.id, c.event_id, c.author_id, c.author_name, c.text,
-                  c.stance, c.published_at, c.like_count
-           FROM comments c
-           JOIN events e ON e.id = c.event_id
-           WHERE e.status = 'approved'
-           ORDER BY c.event_id"""
-    ).fetchall()
-    return [dict(r) for r in rows]
+        """SELECT c.id, c.event_id, c.comment_id, c.video_id, c.author_id, c.text, c.published_at
+             FROM comments c JOIN events e ON e.id = c.event_id
+            WHERE e.status = 'approved'
+            ORDER BY c.id""").fetchall()
+    unique: dict[str, dict] = {}
+    events: dict[str, set[int]] = defaultdict(set)
+    for r in rows:
+        key = r["comment_id"] or f"row:{r['id']}"
+        unique.setdefault(key, {**dict(r), "key": key})
+        events[key].add(r["event_id"])
+    return list(unique.values()), events
 
 
-def _cross_event_signal(comments: list[dict]) -> dict[int, set[str]]:
-    """Find author_ids that appear across multiple events.
+def _near_groups(comments: list[dict]) -> list[list[dict]]:
+    """Comments whose text is near-identical, joined transitively.
 
-    Returns {event_id: {author_id, ...}} for suspicious authors.
-    """
-    author_events: dict[str, set[int]] = defaultdict(set)
+    Only pairs sharing two uncommon 4-word shingles are compared, so this is
+    seconds where comparing every pair took most of an hour."""
+    from rapidfuzz import fuzz
+
+    items = []
     for c in comments:
-        aid = c.get("author_id", "")
-        if aid:
-            author_events[aid].add(c["event_id"])
+        w = _words(c["text"])
+        if len(w) >= MIN_WORDS:
+            items.append((c, " ".join(w), w))
+    by_shingle: dict[str, list[int]] = defaultdict(list)
+    for i, (_, _, w) in enumerate(items):
+        for s in {" ".join(w[k:k + SHINGLE]) for k in range(len(w) - SHINGLE + 1)}:
+            by_shingle[s].append(i)
+    shared: Counter = Counter()
+    for ids in by_shingle.values():
+        if 2 <= len(ids) <= SHINGLE_MAX:
+            for a in range(len(ids)):
+                for b in range(a + 1, len(ids)):
+                    shared[(ids[a], ids[b])] += 1
+    parent = list(range(len(items)))
 
-    flagged_authors = {a for a, evs in author_events.items()
-                       if len(evs) >= _CROSS_EVENT_MIN}
+    def root(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
 
-    result: dict[int, set[str]] = defaultdict(set)
+    for (a, b), n in shared.items():
+        if n >= 2 and fuzz.token_sort_ratio(items[a][1], items[b][1]) >= SIMILARITY:
+            parent[root(a)] = root(b)
+    groups: dict[int, list[dict]] = defaultdict(list)
+    for i, (c, _, _) in enumerate(items):
+        groups[root(i)].append(c)
+    return [g for g in groups.values() if len(g) > 1]
+
+
+def candidate_groups(comments: list[dict]) -> list[dict]:
+    """copypasta and repeat groups, before the model has judged them."""
+    out = []
+    for g in _near_groups(comments):
+        accounts = {c["author_id"] for c in g if c["author_id"]}
+        if len(accounts) >= MIN_ACCOUNTS:
+            out.append({"kind": "copypasta", "comments": g})
+        by_account: dict[str, list[dict]] = defaultdict(list)
+        for c in g:
+            by_account[c["author_id"]].append(c)
+        for aid, mine in by_account.items():
+            if aid and len({c["video_id"] for c in mine}) >= REPEAT_VIDEOS:
+                out.append({"kind": "repeat", "comments": mine})
+    for grp in out:
+        keys = sorted(c["key"] for c in grp["comments"])
+        grp["key"] = grp["kind"] + ":" + hashlib.sha1("|".join(keys).encode()).hexdigest()[:16]
+    return out
+
+
+def _velocity(comments: list[dict]) -> set[str]:
+    """Accounts commenting under VELOCITY_VIDEOS different videos within an hour."""
+    times: dict[str, list[tuple[datetime, str]]] = defaultdict(list)
     for c in comments:
-        if c.get("author_id", "") in flagged_authors:
-            result[c["event_id"]].add(c["author_id"])
-    return dict(result)
+        if not (c["author_id"] and c["published_at"] and c["video_id"]):
+            continue
+        try:
+            t = datetime.fromisoformat(c["published_at"].replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        times[c["author_id"]].append((t, c["video_id"]))
+    fast = set()
+    for aid, seen in times.items():
+        if len({v for _, v in seen}) < VELOCITY_VIDEOS:
+            continue
+        seen.sort()
+        lo = 0
+        for hi in range(len(seen)):
+            while seen[hi][0] - seen[lo][0] > VELOCITY_WINDOW:
+                lo += 1
+            if len({v for _, v in seen[lo:hi + 1]}) >= VELOCITY_VIDEOS:
+                fast.add(aid)
+                break
+    return fast
 
 
-def _copypasta_signal(comments: list[dict]) -> dict[int, set[int]]:
-    """Find near-identical comments from different authors across events.
+def _ask_model(group: dict) -> dict:
+    from .sentiment import _ollama_chat
 
-    Uses rapidfuzz token_sort_ratio for fuzzy matching.
-    Returns {event_id: {comment_id, ...}} of suspicious comments.
-    """
+    sample = group["comments"][:8]
+    accounts = len({c["author_id"] for c in group["comments"]})
+    videos = len({c["video_id"] for c in group["comments"]})
+    doc = "\n".join(f"- {' '.join(c['text'].split())[:300]}" for c in sample)
+    r = _ollama_chat([
+        {"role": "system", "content": SYSTEM},
+        {"role": "user", "content": f"{len(group['comments'])} komentar dari {accounts} akun "
+                                    f"di {videos} video:\n{doc}"},
+    ], temperature=0)
     try:
-        from rapidfuzz import fuzz
-    except ImportError:
-        return {}
+        out = json.loads(re.search(r"\{.*\}", r["message"]["content"], re.S).group(0))
+    except (AttributeError, ValueError, KeyError):
+        return {"verdict": None, "reason": None}
+    verdict = out.get("verdict") if out.get("verdict") in ("kampanye", "spam", "wajar") else None
+    return {"verdict": verdict, "reason": (out.get("reason") or "")[:300] or None}
 
-    suspicious: dict[int, set[int]] = defaultdict(set)
-    texts_seen: list[tuple[str, str, int, int]] = []  # (author_id, text, comment_id, event_id)
 
-    for c in comments:
-        txt = " ".join(c.get("text", "").split()).lower()
-        if not txt or len(txt) < 15:
+def judge(conn: sqlite3.Connection, groups: list[dict], limit: int = JUDGE_LIMIT,
+          ask=_ask_model) -> dict:
+    """The model's verdict on every group not judged yet, up to `limit`."""
+    known = {r["key"]: r for r in conn.execute("SELECT key, verdict, reason FROM buzzer_groups")}
+    stats = {"judged": 0, "waiting": 0, "failed": 0}
+    for g in groups:
+        ids = json.dumps(sorted(c["id"] for c in g["comments"]))
+        if g["key"] in known and known[g["key"]]["verdict"]:
+            g.update(verdict=known[g["key"]]["verdict"], reason=known[g["key"]]["reason"])
             continue
-        aid = c.get("author_id", "")
-        for prev_aid, prev_txt, prev_cid, prev_eid in texts_seen:
-            if prev_aid == aid:
-                continue  # same author repeating themselves — less suspicious
-            ratio = fuzz.token_sort_ratio(txt, prev_txt)
-            if ratio >= _COPYPASTA_SIMILARITY:
-                suspicious[prev_eid].add(prev_cid)
-                suspicious[c["event_id"]].add(c["id"])
-        texts_seen.append((aid, txt, c["id"], c["event_id"]))
-
-    return dict(suspicious)
-
-
-def _extremity_signal(comments: list[dict]) -> dict[int, set[int]]:
-    """Flag comments whose stance opposes the event majority.
-
-    Returns {event_id: {comment_id, ...}}.
-    """
-    event_majority: dict[int, str] = {}
-    event_counts: dict[int, dict[str, int]] = defaultdict(lambda:
-                                                          defaultdict(int))
-    for c in comments:
-        event_counts[c["event_id"]][c.get("stance", "neutral")] += 1
-
-    for eid, counts in event_counts.items():
-        event_majority[eid] = max(counts, key=counts.get)
-
-    result: dict[int, set[int]] = defaultdict(set)
-    for c in comments:
-        majority = event_majority.get(c["event_id"], "neutral")
-        stance = c.get("stance", "neutral")
-        if stance != majority and stance != "neutral":
-            result[c["event_id"]].add(c["id"])
-    return dict(result)
-
-
-def _velocity_signal(comments: list[dict]) -> dict[int, set[str]]:
-    """Find authors who comment across ≥2 events within a short window.
-
-    Returns {event_id: {author_id, ...}}.
-    """
-    author_times: dict[str, list[tuple[str, int]]] = defaultdict(list)
-    for c in comments:
-        aid = c.get("author_id", "")
-        ts = c.get("published_at", "")
-        if aid and ts:
-            author_times[aid].append((ts, c["event_id"]))
-
-    try:
-        from dateutil import parser as dateparser
-        parse = dateparser.parse
-    except ImportError:
-        def parse(s: str) -> datetime:
-            return datetime.fromisoformat(s.replace("Z", "+00:00"))
-
-    fast_authors: set[str] = set()
-    for aid, entries in author_times.items():
-        events_seen = set()
-        times_by_event: dict[int, list[datetime]] = defaultdict(list)
-        for ts_str, eid in entries:
-            try:
-                ts = parse(ts_str)
-            except (ValueError, TypeError):
-                continue
-            times_by_event[eid].append(ts)
-            events_seen.add(eid)
-
-        if len(events_seen) < 2:
+        if stats["judged"] + stats["failed"] >= limit:
+            stats["waiting"] += 1
+            g.update(verdict=None, reason=None)
             continue
-
-        # Check if any two events have comments within VELOCITY_HOURS
-        eids = list(events_seen)
-        for i in range(len(eids)):
-            for j in range(i + 1, len(eids)):
-                t1 = min(times_by_event[eids[i]])
-                t2 = min(times_by_event[eids[j]])
-                if abs((t1 - t2).total_seconds()) / 3600 <= _VELOCITY_HOURS:
-                    fast_authors.add(aid)
-                    break
-            else:
-                continue
-            break
-
-    result: dict[int, set[str]] = defaultdict(set)
-    for c in comments:
-        if c.get("author_id", "") in fast_authors:
-            result[c["event_id"]].add(c["author_id"])
-    return dict(result)
-
-
-def _volume_signal(comments: list[dict]) -> dict[int, set[str]]:
-    """Flag authors who dominate an event's comment volume.
-
-    Returns {event_id: {author_id, ...}}.
-    """
-    event_total: dict[int, int] = defaultdict(int)
-    author_event: dict[int, dict[str, int]] = defaultdict(lambda:
-                                                          defaultdict(int))
-    for c in comments:
-        eid = c["event_id"]
-        event_total[eid] += 1
-        aid = c.get("author_id", "")
-        if aid:
-            author_event[eid][aid] += 1
-
-    result: dict[int, set[str]] = defaultdict(set)
-    for eid, total in event_total.items():
-        if total == 0:
+        try:
+            v = ask(g)
+        except RuntimeError as e:  # Ollama down: the rest waits for the next run
+            print(f"buzzer: model unavailable ({e})")
+            limit = 0
+            stats["waiting"] += 1
+            g.update(verdict=None, reason=None)
             continue
-        for aid, count in author_event[eid].items():
-            pct = count / total * 100
-            if pct > _VOLUME_PCT:
-                result[eid].add(aid)
-    return dict(result)
-
-
-def _signals(comments: list[dict]) -> tuple[dict, dict, dict, dict, dict]:
-    """Every signal over the whole comment set: (cross, pasta, ext, vel, vol).
-
-    Each one is keyed by event and computed across all comments, so the result
-    is the same whichever event asks. Copypasta compares every pair of comments
-    (~100M comparisons at 14k comments), which made recomputing it per event
-    cost minutes for each one; analyze_all computes this once per run.
-    """
-    return (
-        _cross_event_signal(comments),
-        _copypasta_signal(comments),
-        _extremity_signal(comments),
-        _velocity_signal(comments),
-        _volume_signal(comments),
-    )
-
-
-def analyze_event(conn: sqlite3.Connection, event_id: int,
-                  comments: list[dict], signals: tuple | None = None) -> dict:
-    """Run all signals for a single event and return the buzzer analysis.
-
-    `signals` is `_signals(comments)`, passed in when analysing many events.
-    """
-    event_comments = [c for c in comments if c["event_id"] == event_id]
-    if not event_comments:
-        return {"event_id": event_id, "anomaly_score": 0.0, "anomaly_pct": 0.0,
-                "suspicious_ids": [], "signals_triggered": []}
-
-    cross, pasta, ext, vel, vol = signals or _signals(comments)
-
-    triggers: list[str] = []
-    suspicious_ids: set[int] = set()
-    signal_scores: list[float] = []
-
-    if cross.get(event_id):
-        triggers.append("cross_event")
-        signal_scores.append(_W["cross_event"])
-        for aid in cross[event_id]:
-            for c in event_comments:
-                if c.get("author_id") == aid:
-                    suspicious_ids.add(c["id"])
-
-    if pasta.get(event_id):
-        triggers.append("copypasta")
-        signal_scores.append(_W["copypasta"])
-        suspicious_ids |= pasta[event_id]
-
-    if ext.get(event_id):
-        triggers.append("extremity")
-        signal_scores.append(_W["extremity"])
-        suspicious_ids |= ext[event_id]
-
-    if vel.get(event_id):
-        triggers.append("velocity")
-        signal_scores.append(_W["velocity"])
-        for aid in vel[event_id]:
-            for c in event_comments:
-                if c.get("author_id") == aid:
-                    suspicious_ids.add(c["id"])
-
-    if vol.get(event_id):
-        triggers.append("volume")
-        signal_scores.append(_W["volume"])
-        for aid in vol[event_id]:
-            for c in event_comments:
-                if c.get("author_id") == aid:
-                    suspicious_ids.add(c["id"])
-
-    anomaly_score = sum(signal_scores) if signal_scores else 0.0
-    anomaly_pct = round(len(suspicious_ids) / len(event_comments) * 100, 1) if event_comments else 0.0
-
-    return {
-        "event_id": event_id,
-        "anomaly_score": round(anomaly_score, 3),
-        "anomaly_pct": anomaly_pct,
-        "suspicious_ids": sorted(suspicious_ids),
-        "signals_triggered": triggers,
-    }
-
-
-def analyze_all(conn: sqlite3.Connection) -> list[dict]:
-    """Run buzzer detection for all events that have comments and no existing analysis."""
-    comments = _get_comments(conn)
-    if not comments:
-        return []
-
-    analyzed_ids = {r["event_id"] for r in
-                    conn.execute("SELECT event_id FROM buzzer_signals").fetchall()}
-    event_ids = {c["event_id"] for c in comments if c["event_id"] not in analyzed_ids}
-
-    results: list[dict] = []
-    now = datetime.now(timezone.utc).isoformat()
-    signals = _signals(comments) if event_ids else None
-
-    for eid in sorted(event_ids):
-        result = analyze_event(conn, eid, comments, signals)
+        stats["judged" if v["verdict"] else "failed"] += 1
+        g.update(v)
         conn.execute(
-            """INSERT OR REPLACE INTO buzzer_signals
-               (event_id, anomaly_score, anomaly_pct, suspicious_ids_json,
-                signals_triggered, analyzed_at)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (eid, result["anomaly_score"], result["anomaly_pct"],
-             json.dumps(result["suspicious_ids"]),
-             ",".join(result["signals_triggered"]),
-             now),
-        )
-        results.append(result)
-
+            """INSERT INTO buzzer_groups (key, kind, comment_ids_json, verdict, reason, judged_at)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT (key) DO UPDATE SET comment_ids_json = excluded.comment_ids_json,
+                   verdict = excluded.verdict, reason = excluded.reason, judged_at = excluded.judged_at""",
+            (g["key"], g["kind"], ids, v["verdict"], v["reason"], _now()))
     conn.commit()
-    return results
+    return stats
+
+
+def score_events(comments: list[dict], filed: dict[str, set[int]], groups: list[dict]) -> dict[int, dict]:
+    """Per record: which signals fired and the share of its comments involved."""
+    by_event: dict[int, list[dict]] = defaultdict(list)
+    for c in comments:
+        for eid in filed[c["key"]]:
+            by_event[eid].append(c)
+    flagged: dict[str, set[str]] = defaultdict(set)  # comment key -> signals
+    for g in groups:
+        if g.get("verdict") in COUNTED:
+            for c in g["comments"]:
+                flagged[c["key"]].add(g["kind"])
+    fast = _velocity(comments)
+    out = {}
+    for eid, mine in by_event.items():
+        signals: set[str] = set()
+        suspicious: set[int] = set()
+        counts = Counter(c["author_id"] for c in mine if c["author_id"])
+        loud = ({a for a, n in counts.items() if n / len(mine) * 100 > VOLUME_PCT}
+                if len(mine) >= VOLUME_MIN_COMMENTS else set())
+        for c in mine:
+            hit = set(flagged.get(c["key"], ()))
+            if c["author_id"] in fast:
+                hit.add("velocity")
+            if c["author_id"] in loud:
+                hit.add("volume")
+            if hit:
+                signals |= hit
+                suspicious.add(c["id"])
+        out[eid] = {
+            "event_id": eid,
+            "anomaly_score": round(min(1.0, sum(WEIGHTS[s] for s in signals)), 3),
+            "anomaly_pct": round(len(suspicious) / len(mine) * 100, 1),
+            "suspicious_ids": sorted(suspicious),
+            "signals_triggered": [s for s in WEIGHTS if s in signals],
+        }
+    return out
+
+
+def analyze_all(conn: sqlite3.Connection, judge_limit: int = JUDGE_LIMIT, ask=_ask_model) -> dict:
+    """Recompute every record's signals (seconds now) and store those that changed."""
+    comments, filed = _get_comments(conn)
+    groups = candidate_groups(comments)
+    judged = judge(conn, groups, judge_limit, ask)
+    results = score_events(comments, filed, groups)
+    old = {r["event_id"]: (r["anomaly_score"], r["anomaly_pct"], r["signals_triggered"] or "")
+           for r in conn.execute("SELECT event_id, anomaly_score, anomaly_pct, signals_triggered "
+                                 "FROM buzzer_signals")}
+    now, changed = _now(), 0
+    for eid, r in results.items():
+        new = (r["anomaly_score"], r["anomaly_pct"], ",".join(r["signals_triggered"]))
+        if old.get(eid) == new:
+            continue
+        conn.execute(
+            """INSERT INTO buzzer_signals (event_id, anomaly_score, anomaly_pct, suspicious_ids_json,
+                                           signals_triggered, analyzed_at)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT (event_id) DO UPDATE SET anomaly_score = excluded.anomaly_score,
+                   anomaly_pct = excluded.anomaly_pct, suspicious_ids_json = excluded.suspicious_ids_json,
+                   signals_triggered = excluded.signals_triggered, analyzed_at = excluded.analyzed_at""",
+            (eid, *new[:2], json.dumps(r["suspicious_ids"]), new[2], now))
+        changed += 1
+    # A record no longer approved (expired, dissolved) or left without comments
+    # keeps no signal from an earlier run.
+    for eid, (score, pct, sigs) in old.items():
+        if eid not in results and (score or pct or sigs):
+            conn.execute("UPDATE buzzer_signals SET anomaly_score = 0, anomaly_pct = 0, "
+                         "suspicious_ids_json = '[]', signals_triggered = '', analyzed_at = ? "
+                         "WHERE event_id = ?", (now, eid))
+            changed += 1
+    conn.commit()
+    flagged = sum(1 for r in results.values() if r["anomaly_pct"] > 0)
+    return {"records": len(results), "flagged": flagged, "changed": changed,
+            "groups": Counter(f"{g['kind']}:{g.get('verdict') or 'menunggu'}" for g in groups),
+            **judged}
