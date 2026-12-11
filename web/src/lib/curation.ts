@@ -287,9 +287,14 @@ export interface Position {
   period: string;
 }
 
-/** "Ketua" + "MPR RI" → "Ketua MPR RI": the one-line title shown under a name. */
-export function positionTitle(p: Position): string {
-  return [p.role, p.org].map((x) => x.trim()).filter(Boolean).join(" ");
+/**
+ * "Ketua" + "MPR RI" → "Ketua MPR RI": the one-line title shown under a name.
+ * A leading "Pemerintah" is dropped, so "Gubernur" + "Pemerintah Provinsi
+ * Banten" reads "Gubernur Provinsi Banten" (jejak.organizations.title).
+ */
+export function positionTitle(p: Pick<Position, "role" | "org">): string {
+  const org = (p.org ?? "").trim().replace(/^pemerintah\s+(?=\S)/i, "");
+  return [(p.role ?? "").trim(), org].filter(Boolean).join(" ");
 }
 
 /**

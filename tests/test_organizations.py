@@ -86,3 +86,27 @@ def test_link_drops_an_org_id_that_no_longer_matches(conn, tmp_path):
 def test_an_unknown_kind_in_the_seed_is_refused(tmp_path):
     with pytest.raises(ValueError):
         organizations.load_seed(_seed(tmp_path, '[[org]]\nname = "X"\nkind = "klub"\n'))
+
+
+def test_title_drops_a_leading_pemerintah():
+    assert organizations.title("Gubernur", "Pemerintah Provinsi Banten") == "Gubernur Provinsi Banten"
+    assert organizations.title("Ketua", "MPR RI") == "Ketua MPR RI"
+    assert organizations.title("Gubernur Bali", "") == "Gubernur Bali"
+    assert organizations.title("", "Pemerintah") == "Pemerintah"
+
+
+def test_no_shipped_cv_names_a_dapil_place_or_note_as_its_org():
+    import re
+    from pathlib import Path
+
+    # Not offices.is_org: that one also refuses real bodies with a dash or a
+    # cabinet ("Tim Kampanye Nasional Prabowo–Gibran", "Kabinet Merah Putih").
+    note = re.compile(r"\bdapil\b|^(pemilu|pilkada|terpilih|pelaksana|juga|sejak|bidang)\b"
+                      r"|^komisi [ivx]+$|^(florida|varanasi|kalimantan tengah)$", re.I)
+    bad = []
+    for path in sorted((Path(__file__).resolve().parent.parent / "cv").glob("*.json")):
+        for p in json.loads(path.read_text(encoding="utf-8")).get("positions", []):
+            org = (p.get("org") or "").strip()
+            if note.search(org):
+                bad.append(f"{path.stem}: {org}")
+    assert not bad, bad

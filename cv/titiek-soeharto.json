@@ -12,12 +12,16 @@
     {
       "label": "Partai",
       "value": "Gerindra (sejak 2023)"
+    },
+    {
+      "label": "Dapil",
+      "value": "DI Yogyakarta"
     }
   ],
   "positions": [
     {
       "role": "Ketua Komisi IV DPR",
-      "org": "Dapil DI Yogyakarta",
+      "org": "",
       "period": "2024 – kini"
     },
     {

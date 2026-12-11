@@ -39,13 +39,13 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from jejak import db  # noqa: E402
+from jejak.organizations import title  # noqa: E402
 
 CV_DIR = ROOT / "cv"
 
 
 def _title(position: dict) -> str:
-    return " ".join(p for p in (position.get("role", "").strip(),
-                                position.get("org", "").strip()) if p)
+    return title(position.get("role"), position.get("org"))
 
 
 def load(path: Path) -> dict:

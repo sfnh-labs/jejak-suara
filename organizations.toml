@@ -11,12 +11,11 @@
 #       aparat | bumn | swasta | ormas | kampus | media | olahraga |
 #       internasional | lainnya
 #
-# Left out on purpose (an office's "org" that is not an organisation, or is
-# ambiguous): Dapil …, Pemilu 2024, "Terpilih kembali pada Pilkada 2024",
-# "Pelaksana tugas sejak 2014", Florida, Varanasi, Kalimantan Tengah,
-# Bidang …, Formula E Jakarta 2022, The Apprentice, "Pramono Anung–Rano Karno",
-# "Komisi IV" (of which body?), PBB (Perserikatan Bangsa-Bangsa or Partai
-# Bulan Bintang?). They stay unlinked and come up for review.
+# An office's "org" is the body itself, never a place, a dapil, an election
+# or a note: "Gubernur" + "Pemerintah Provinsi Banten", or "Anggota DPR
+# (Dapil Lampung I)" with no org. jejak/offices.is_org refuses the rest.
+# In the one-line title a leading "Pemerintah" is dropped, so that office
+# reads "Gubernur Provinsi Banten".
 
 # --- Negara: parlemen, lembaga, pemerintah --------------------------------
 
@@ -202,19 +201,18 @@ kind = "partai"
 [[org]]
 name = "Partai NasDem"
 short = "NasDem"
-aliases = ["Fraksi NasDem", "NasDem, Dapil Jawa Barat VII"]
+aliases = ["Fraksi NasDem"]
 kind = "partai"
 
 [[org]]
 name = "Partai Demokrat"
 short = "Demokrat"
-aliases = ["Demokrat, Dapil Jawa Barat VII", "Partai Demokrat Kota Pekanbaru", "Partai Demokrat Riau"]
+aliases = ["Partai Demokrat Kota Pekanbaru", "Partai Demokrat Riau"]
 kind = "partai"
 
 [[org]]
 name = "Partai Amanat Nasional"
 short = "PAN"
-aliases = ["PAN, Dapil Jawa Barat IX"]
 kind = "partai"
 
 [[org]]
@@ -481,3 +479,62 @@ name = "Dinas Keamanan Federal Rusia"
 short = "FSB"
 aliases = ["Dinas Keamanan Federal (FSB)", "Dinas Keamanan Federal"]
 kind = "internasional"
+
+# --- Added with the org-field cleanup -------------------------------------
+
+[[org]]
+name = "Kementerian Imigrasi dan Pemasyarakatan"
+short = "Imipas"
+aliases = ["Kemenimipas", "Kementerian Imipas"]
+kind = "kementerian"
+
+[[org]]
+name = "Kementerian Koordinator Bidang Pembangunan Manusia dan Kebudayaan"
+short = "Kemenko PMK"
+kind = "kementerian"
+
+[[org]]
+name = "Kementerian Sekretariat Negara"
+short = "Kemensetneg"
+aliases = ["Setneg"]
+kind = "kementerian"
+
+[[org]]
+name = "Perserikatan Bangsa-Bangsa"
+short = "PBB"
+aliases = ["United Nations"]
+kind = "internasional"
+
+[[org]]
+name = "PT Pertamina (Persero)"
+short = "Pertamina"
+kind = "bumn"
+
+[[org]]
+name = "Pemerintah Provinsi Banten"
+short = "Pemprov Banten"
+kind = "pemerintah"
+
+[[org]]
+name = "Pemerintah Provinsi Kalimantan Tengah"
+short = "Pemprov Kalimantan Tengah"
+kind = "pemerintah"
+
+[[org]]
+name = "Senat Amerika Serikat"
+aliases = ["Senat AS"]
+kind = "parlemen"
+
+[[org]]
+name = "Lok Sabha"
+kind = "parlemen"
+
+[[org]]
+name = "Dewan Pertimbangan Presiden"
+kind = "lembaga"
+
+[[org]]
+name = "Partai Hanura"
+short = "Hanura"
+aliases = ["Partai Hati Nurani Rakyat"]
+kind = "partai"

@@ -80,7 +80,11 @@ export async function getCv(figureId: string): Promise<Cv | null> {
 
   // The current office is the first position, not a separately kept fact.
   const main = positions[0];
-  const current = main ? [main.role, main.org].filter(Boolean).join(" ") : "";
+  // As positionTitle in lib/curation (not imported: that one reads jejak.db):
+  // "Gubernur" + "Pemerintah Provinsi Banten" -> "Gubernur Provinsi Banten".
+  const current = main
+    ? [main.role, (main.org ?? "").replace(/^pemerintah\s+(?=\S)/i, "")].filter(Boolean).join(" ")
+    : "";
   return {
     bio: row.bio ?? "",
     facts: current ? [...facts, { label: "Jabatan kini", value: current }] : facts,
