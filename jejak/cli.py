@@ -253,16 +253,7 @@ def main(argv: list[str] | None = None) -> int:
                 for res in figure_stance.label_pending(conn, args.limit):
                     print("figure-stance:", res)
         if args.cmd in ("buzzer", "run"):
-            results = buzzer_mod.analyze_all(conn)
-            if not results:
-                print("no events need buzzer analysis.")
-            for r in results:
-                sigs = r["signals_triggered"]
-                sig_str = ",".join(sigs) if sigs else "none"
-                print(f"buzzer [{r['event_id']}]: "
-                      f"score={r['anomaly_score']:.3f} "
-                      f"anomaly={r['anomaly_pct']:.1f}% "
-                      f"signals=[{sig_str}]")
+            print("buzzer:", buzzer_mod.analyze_all(conn))
         if args.cmd == "suggest":
             res = curation_suggest.run(conn, auto_hide=True if args.auto_hide else None)
             print("suggest:", res)

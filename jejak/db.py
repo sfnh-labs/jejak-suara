@@ -199,6 +199,18 @@ CREATE TABLE IF NOT EXISTS buzzer_signals (
     FOREIGN KEY (event_id) REFERENCES events(id)
 );
 
+-- Near-identical comment groups the buzzer stage found, and the local model's
+-- verdict on each (kampanye | spam | wajar). Judged once; only kampanye and
+-- spam count toward a record's signals.
+CREATE TABLE IF NOT EXISTS buzzer_groups (
+    key               TEXT PRIMARY KEY,   -- kind + hash of the comments in it
+    kind              TEXT NOT NULL,      -- copypasta | repeat
+    comment_ids_json  TEXT NOT NULL,
+    verdict           TEXT,
+    reason            TEXT,
+    judged_at         TEXT NOT NULL
+);
+
 -- Tracked figures. The database is the source of truth, not figures.toml:
 -- most figures are discovered from coverage rather than listed by hand. The
 -- TOML seeds this table and can override any row.

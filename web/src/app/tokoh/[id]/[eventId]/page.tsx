@@ -32,11 +32,10 @@ import type { PublicComment } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 const SIGNAL_LABELS: Record<string, string> = {
-  cross_event: "Lintas peristiwa",
-  copypasta: "Teks berulang",
-  extremity: "Polarisasi ekstrem",
-  velocity: "Lonjakan cepat",
-  volume: "Volume tidak wajar",
+  copypasta: "Teks sama dari banyak akun",
+  repeat: "Satu akun menempel teks sama di banyak video",
+  velocity: "Satu akun di banyak video dalam sejam",
+  volume: "Satu akun mendominasi komentar",
 };
 
 const STANCE_STYLE: Record<string, { color: string; bg: string; border: string; label: string }> = {
