@@ -594,7 +594,7 @@ def apply_sonnet(conn: sqlite3.Connection) -> dict[str, int]:
 
 _SPEAKERS_SQL = """
     SELECT r.point_id, r.name, r.role, r.reason, p.event_id, p.article_id,
-           a.source, a.published_at
+           a.id AS article_found, a.source, a.published_at
       FROM point_reviews r
       JOIN curation_points p ON p.id = r.point_id AND p.proposal = r.proposal
       LEFT JOIN articles a ON a.id = p.article_id
@@ -815,8 +815,8 @@ def feed_candidates(conn: sqlite3.Connection) -> dict[str, int]:
     for r in conn.execute(_SPEAKERS_SQL).fetchall():
         name = " ".join(r["name"].split())
         slug = slugify(name)
-        if not slug or r["article_id"] is None:
-            continue
+        if not slug or r["article_found"] is None:
+            continue  # no article, or it has since been deleted
         row = conn.execute("SELECT status FROM figure_candidates WHERE slug = ?", (slug,)).fetchone()
         if row is None:
             conn.execute("INSERT INTO figure_candidates (slug, name, status) VALUES (?, ?, 'candidate')",

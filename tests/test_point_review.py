@@ -139,3 +139,13 @@ def test_the_review_stops_when_the_window_allowance_is_spent(conn, monkeypatch):
     monkeypatch.setattr(point_review, "_ask", lambda *a: asked.append(a))
     out = point_review.review_points(conn, 10)
     assert not asked and out["reviewed"] == 0 and out["left"] == 8 and "spent" in out["stopped"]
+
+
+def test_a_speaker_in_a_deleted_article_is_not_fed_to_kandidat(conn):
+    _point(conn, 1, "pembicara", 1, {"quote_ids": [10]})
+    conn.execute("UPDATE curation_points SET article_id = 'gone' WHERE id = 1")
+    conn.execute("INSERT INTO point_reviews (point_id, proposal, answer, name, role, confidence, model, "
+                 "reviewed_at) SELECT id, proposal, 'bukan', 'Budi Santoso', 'Juru bicara', 'tinggi', "
+                 "'claude', '2026-12-01' FROM curation_points WHERE id = 1")
+    conn.commit()
+    assert point_review.feed_candidates(conn) == {"candidates": 0, "mentions": 0}
