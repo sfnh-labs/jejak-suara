@@ -53,13 +53,17 @@ case "$cmd" in
       before=$(git -C "$ROOT" rev-parse HEAD)
       git -C "$ROOT" merge -q --ff-only origin/main
       # The Telegram bot bundles these files when it starts: restart its
-      # launchd agent (scripts/register_telegram_agent.sh) if they changed.
+      # launchd agent (scripts/register_telegram_agent.sh) or systemd service
+      # (scripts/register_telegram_service.sh) if they changed.
       # Its Python calls (scripts/kurasi_ops.py, jejak/) run fresh each time.
       bot="gui/$(id -u)/com.jejaksuara.telegram-bot"
       if ! git -C "$ROOT" diff --quiet "$before" HEAD -- \
-             web/scripts/telegram-bot.ts web/src/lib web/package.json web/package-lock.json &&
-         command -v launchctl >/dev/null && launchctl print "$bot" >/dev/null 2>&1; then
-        launchctl kickstart -k "$bot" && echo "restarted the Telegram bot on the new code"
+             web/scripts/telegram-bot.ts web/src/lib web/package.json web/package-lock.json; then
+        if command -v launchctl >/dev/null && launchctl print "$bot" >/dev/null 2>&1; then
+          launchctl kickstart -k "$bot" && echo "restarted the Telegram bot on the new code"
+        elif command -v systemctl >/dev/null && systemctl --user is-active -q jejak-telegram-bot.service; then
+          systemctl --user restart jejak-telegram-bot.service && echo "restarted the Telegram bot on the new code"
+        fi
       fi
     fi
     echo "finished $branch; main checkout at $(git -C "$ROOT" log --oneline -1)"
