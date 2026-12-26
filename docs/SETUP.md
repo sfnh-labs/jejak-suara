@@ -200,6 +200,58 @@ The first cluster run after a rebuild also refills the embedding cache
 (`article_embeddings`), about 15 minutes on the M1 Pro. Later runs take a minute
 or two.
 
+### On Linux
+
+`scripts/publish_local.sh` also runs on Linux, from a systemd user timer. Its
+behaviour is the one described under *On macOS*: one push a day, the
+empty-database guard, the stage timeout.
+
+1. Keep the repo on a native Linux filesystem (ext4, btrfs). On an NTFS drive
+   `.venv`'s symlinks, file modes and SQLite's WAL locking are not dependable.
+2. Install Python 3.12+ with venv, Node 24, `jq`, `sqlite3`, Ollama
+   (`ollama pull qwen2.5:7b`) and the Claude CLI, signed in: it writes the
+   summaries, and Ollama only takes over when it can't answer. Then:
+   ```bash
+   git config core.hooksPath .githooks
+   python3 -m venv .venv
+   .venv/bin/pip install -r requirements.txt pytest
+   (cd web && npm ci)
+   timedatectl set-timezone Asia/Jakarta   # the timer uses local time
+   ```
+3. Copy `jejak.db`, `.env` and `web/.env.local` from the old machine, and set
+   `JEJAK_DB` in the last one to the new absolute path.
+4. Test without publishing. **`PUSH=0` matters**: a new machine has no push
+   stamp, so a plain first run would push.
+   ```bash
+   .venv/bin/python -m pytest -q
+   PUSH=0 bash scripts/publish_local.sh
+   ```
+5. Stop the schedule and the Telegram bot on the old machine, copy `jejak.db`
+   across once more, then register both here:
+   ```bash
+   sudo loginctl enable-linger "$USER"     # run while logged out
+   bash scripts/register_publish_timer.sh
+   bash scripts/register_telegram_service.sh
+   ```
+
+Check it:
+
+```bash
+systemctl --user list-timers jejak-publish.timer
+systemctl --user status jejak-publish.service jejak-telegram-bot.service
+tail -40 scripts/publish_local.log
+```
+
+**Stopping a Mac for good** takes `launchctl disable` as well as `bootout`:
+an agent that was only booted out loads again at the next login.
+
+```bash
+for a in com.jejaksuara.publish-local com.jejaksuara.telegram-bot; do
+    launchctl disable "gui/$(id -u)/$a"
+    launchctl bootout "gui/$(id -u)/$a"
+done
+```
+
 ## 4. Web app
 
 ```powershell

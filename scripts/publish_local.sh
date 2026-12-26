@@ -1,7 +1,8 @@
 #!/bin/bash
-# macOS counterpart of publish_local.ps1: the whole pipeline, collection then
-# the model stages that need a local Ollama, ending with a --push to Neon.
-# Scheduled by launchd (registered by scripts/register_publish_agent.sh).
+# macOS and Linux counterpart of publish_local.ps1: the whole pipeline,
+# collection then the model stages that need a local Ollama, ending with a
+# --push to Neon. Scheduled by launchd (scripts/register_publish_agent.sh) or
+# by a systemd user timer (scripts/register_publish_timer.sh).
 # Keep the stage list in step with publish_local.ps1; the comments there
 # explain the --days / --limit choices and why there is no --pull.
 #
@@ -13,9 +14,17 @@
 # advancing only in the ~20 s maintenance wakes, so a 75 min run took 8-40 h
 # and swallowed the next slots. -s also holds off system sleep on AC power;
 # closing the lid without an external display still sleeps the Mac.
+# On Linux systemd-inhibit does the same. It is tried first, because polkit can
+# refuse it to a user service with nobody logged in; the run then goes ahead
+# without it.
 if [ -z "$JEJAK_CAFFEINATED" ]; then
     export JEJAK_CAFFEINATED=1
-    exec /usr/bin/caffeinate -is /bin/bash "$0" "$@"
+    if [ -x /usr/bin/caffeinate ]; then
+        exec /usr/bin/caffeinate -is /bin/bash "$0" "$@"
+    elif systemd-inhibit --what=sleep --mode=block true 2>/dev/null; then
+        exec systemd-inhibit --what=sleep --mode=block --who=jejak-suara \
+            --why="pipeline run" /bin/bash "$0" "$@"
+    fi
 fi
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,10 +32,20 @@ LOG_FILE="$REPO_ROOT/scripts/publish_local.log"
 LOCK_FILE="$REPO_ROOT/scripts/.publish_local.lock"
 PYTHON="$REPO_ROOT/.venv/bin/python"
 
-# launchd starts jobs with a bare PATH; Homebrew's ollama lives here.
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+# launchd and systemd start jobs with a bare PATH; Homebrew's ollama and, on
+# Linux, the claude CLI live here.
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
 export PYTHONIOENCODING=utf-8
 export PYTHONUNBUFFERED=1
+
+# BSD stat (macOS) and GNU stat (Linux) take different flags.
+if [ "$(uname -s)" = Darwin ]; then
+    file_mtime() { stat -f %m "$1"; }
+    file_size() { stat -f %z "$1"; }
+else
+    file_mtime() { stat -c %Y "$1"; }
+    file_size() { stat -L -c %s "$1"; }
+fi
 
 log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE"
@@ -65,7 +84,7 @@ run_stage() {
 # An overlapping run would race the same SQLite file. A lock older than 4
 # hours is left over from a crash.
 if [ -f "$LOCK_FILE" ]; then
-    age_min=$(( ($(date +%s) - $(stat -f %m "$LOCK_FILE")) / 60 ))
+    age_min=$(( ($(date +%s) - $(file_mtime "$LOCK_FILE")) / 60 ))
     if [ "$age_min" -lt 240 ]; then
         log "Previous run still marked active (lock is ${age_min} min old) - skipping this cycle."
         exit 0
@@ -96,7 +115,7 @@ fi
 
 # jejak.db is the pipeline's state. Running against an empty one would mint
 # fresh row ids and push them over Neon's, so refuse instead.
-db_bytes=$(stat -f %z jejak.db 2>/dev/null || echo 0)
+db_bytes=$(file_size jejak.db 2>/dev/null || echo 0)
 if [ "$db_bytes" -lt 1048576 ]; then
     log "jejak.db is missing or empty ($db_bytes bytes) - copy it from the old machine. Aborting."
     exit 1
@@ -149,7 +168,8 @@ done
 # decided here, after the stages, not when the run starts: a 05:10 run that
 # ran until 21:06 had already decided against pushing, and it had kept
 # launchd from starting the 18:00 one, so that day never reached Neon.
-# PUSH=1 forces a push.
+# PUSH=1 forces a push. PUSH=0 rules one out: a new machine has no push stamp,
+# which reads as "nothing pushed yesterday", so its first test run would push.
 #
 # If yesterday got no push at all (the Mac was asleep or closed through the
 # evening), the next run catches up whatever the hour. It stamps yesterday,
@@ -160,7 +180,9 @@ yesterday=$(date -v-1d +%F 2>/dev/null || date -d yesterday +%F)
 last_push=$(cat "$PUSH_STAMP" 2>/dev/null)
 do_push=0
 push_stamp="$today"
-if [ "${PUSH:-0}" = 1 ] || { [ "$(date +%H)" -ge 18 ] && [ "$last_push" != "$today" ]; }; then
+if [ "${PUSH:-}" = 0 ]; then
+    log "PUSH=0 - this run stays local."
+elif [ "${PUSH:-}" = 1 ] || { [ "$(date +%H)" -ge 18 ] && [ "$last_push" != "$today" ]; }; then
     do_push=1
 elif [ "$last_push" != "$today" ] && [ "$last_push" \< "$yesterday" ]; then
     do_push=1
