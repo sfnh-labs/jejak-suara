@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,9 @@ sys.path.insert(0, str(ROOT))
 
 from jejak import cv_extract, db, failures, kurasi  # noqa: E402
 
-NOW = "2026-10-15T10:00:00+00:00"
+# Relative to today: auto_cv only takes a recent record as the current office
+# (kurasi.FRESH_DAYS), so a fixed date fails once it is that old.
+NOW = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
 
 
 @pytest.fixture
