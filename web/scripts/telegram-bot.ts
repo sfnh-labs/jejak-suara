@@ -501,11 +501,14 @@ function cardKeyboard(p: Point): Keyboard {
   if (p.kind === "peristiwa" && Number(p.proposal.peristiwa_id) > 0) views.push({ text: "🗂 Peristiwa", callback_data: `vpe:${p.id}` });
   rows.push(views);
   if (KURASI_URL) rows.push([{ text: "Buka di /kurasi", url: `${KURASI_URL}/kurasi/${p.event_id}` }]);
-  // The article on its outlet's site, in Telegram's own browser: always the last row.
-  if (p.article_url && /^https?:\/\//.test(p.article_url)) {
-    rows.push([{ text: `📰 Baca berita${p.source ? ` · ${clip(p.source, 28)}` : ""}`, url: p.article_url }]);
-  }
+  rows.push(...articleRow(p.article_url, p.source)); // always the last row
   return rows;
+}
+
+/** The article on its outlet's site, in Telegram's own browser; no row without a link. */
+function articleRow(url: string | null, source: string | null): Keyboard {
+  if (!url || !/^https?:\/\//.test(url)) return [];
+  return [[{ text: `📰 Baca berita${source ? ` · ${clip(source, 28)}` : ""}`, url }]];
 }
 
 const VERDICT: Record<string, string> = { ya: "✔️ Ya", bukan: "❌ Bukan", koreksi: "✏️ Dikoreksi", lewati: "⏩ Dilewati", settled: "☑️ Selesai", auto: "🤖 Otomatis" };
@@ -1384,8 +1387,14 @@ async function showAutoAnswer(s: State, msgId?: number): Promise<void> {
   const text = p
     ? `<b>🤖 Dijawab otomatis: ${p.by_sonnet ? `jawaban Sonnet${p.correction ? ` (${esc(p.correction)})` : ""}` : "Ya"}</b> · ${esc(day(p.answered_at))}${p.by_sonnet ? "\n<i>Salah: dikembalikan dan ditanyakan lagi padamu.</i>" : ""}\n\n${p.by_sonnet ? asked.replace("<b>Sudah dilakukan:</b>", "<b>Jika Ya:</b>").replace("<b>Jika Salah:</b>", "<b>Jika Bukan:</b>") : asked}`
     : "Tidak ada jawaban otomatis lagi yang belum kamu periksa.";
+  // Its source, to judge it by: the point's own article, or else the catatan's first.
+  const article = p && !p.article_url
+    ? await lqueryOne<{ url: string | null; source: string | null }>(
+        `SELECT url, source FROM articles WHERE event_id = ? ORDER BY published_at, id LIMIT 1`, [p.event_id])
+    : p && { url: p.article_url, source: p.source };
   const rows: Keyboard = p
-    ? [[{ text: "❌ Salah", callback_data: `os:${p.id}` }, { text: "✅ Benar, lanjut", callback_data: `ok:${p.id}` }]]
+    ? [[{ text: "❌ Salah", callback_data: `os:${p.id}` }, { text: "✅ Benar, lanjut", callback_data: `ok:${p.id}` }],
+       ...articleRow(article?.url ?? null, article?.source ?? null)]
     : [];
   if (msgId) await edit(msgId, text, rows);
   else await send(text, rows);
