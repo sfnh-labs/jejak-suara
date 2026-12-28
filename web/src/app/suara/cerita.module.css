@@ -41,7 +41,9 @@
 @keyframes word { to { opacity: 1; } }
 .links { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 0; font-size: 15px; font-weight: 700; }
 .links a, .links button, .pair { padding: 9px 17px 10px; border: 0; border-radius: 99px; background: #ffffff2e; color: #fff; text-decoration: none; backdrop-filter: blur(10px); }
-.links a:hover, .links button:hover, .pair:hover { background: #ffffff52; }
+.links .more { background: #f7ecd2; color: var(--color-ink); box-shadow: 0 0 0 2px var(--color-ink); font-weight: 800; }
+.links .more:hover { background: var(--color-gold); }
+.links a:hover, .links button:not(.more):hover, .pair:hover { background: #ffffff52; }
 .art { margin: 10px 0 0; font-size: 12px; opacity: 0.75; }
 .panels[data-two] .bubble { min-width: 0; padding: 26px 20px 20px; }
 .panels[data-two] .bubble[data-size="l"] { font-size: clamp(15px, 1.55vw, 23px); }

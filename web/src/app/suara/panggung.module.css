@@ -1,5 +1,5 @@
 .root { --px: 0; --py: 0; position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden; background: #0f1830; color: #fff; user-select: none; -webkit-user-select: none; touch-action: none; }
-.root button { font: inherit; color: inherit; cursor: pointer; }
+:where(.root) button { font: inherit; color: inherit; cursor: pointer; }
 .root button:focus-visible, .root a:focus-visible, .root input:focus-visible { outline: 3px solid var(--color-gold); outline-offset: 3px; }
 
 .back { position: absolute; inset: -4%; transform: translate(calc(var(--px) * -26px), calc(var(--py) * -20px)); transition: transform 0.5s ease-out; }
@@ -42,11 +42,14 @@
 .name { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); padding: 0.16em 0.7em 0.2em; border-radius: 5px; background: #f7ecd2; color: var(--color-ink); box-shadow: 0 0 0 2px var(--color-ink); font-size: clamp(11px, 11cqw, 20px); font-weight: 800; white-space: nowrap; }
 
 .talk { position: absolute; left: 0; top: 0; z-index: 4; width: max-content; max-width: min(250px, 74vw); margin: 0; pointer-events: none; }
-.talk > span { position: relative; z-index: 0; display: block; padding: 11px 16px 13px; color: var(--color-ink); font-size: clamp(13px, 0.95vw, 15px); font-weight: 700; line-height: 1.32; transform-origin: var(--tail, 50%) 100%; animation: talk 5s both; }
+.talk > button { position: relative; z-index: 0; display: block; width: 100%; border: 0; background: none; text-align: left; pointer-events: auto; padding: 11px 16px 13px; color: var(--color-ink); font-size: clamp(13px, 0.95vw, 15px); font-weight: 700; line-height: 1.32; transform-origin: var(--tail, 50%) 100%; animation: talk 5s both; }
 .talk[data-place="below"] > span { transform-origin: var(--tail, 50%) 0; }
 .talk[data-place="right"] > span { transform-origin: 0 var(--tail-y, 50%); }
 .talk[data-place="left"] > span { transform-origin: 100% var(--tail-y, 50%); }
 .talk b { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; margin-bottom: 4px; color: #8b2e1f; font-size: max(11.5px, 0.86em); font-weight: 900; }
+.talk em { display: block; margin-top: 6px; color: #8b2e1f; font-style: normal; font-weight: 800; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.talk > button:hover, .talk > button:focus-visible { animation-play-state: paused; }
+.talk > button:hover em { color: var(--color-ink); }
 .talk i { font-style: normal; font-weight: 700; white-space: nowrap; opacity: 0.85; }
 @keyframes talk { 0% { transform: scale(0); } 8% { transform: scale(1.06); } 12%, 92% { transform: scale(1); opacity: 1; } 100% { transform: scale(0.7); opacity: 0; } }
 .hint { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; margin: 0 auto; width: fit-content; max-width: 90%; border-radius: 99px; background: var(--color-gold); color: var(--color-ink); font-weight: 800; font-size: 16px; pointer-events: none; }
@@ -69,6 +72,6 @@
   .strip button { width: 104px; height: 58px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .layer img, .title i, .talk > span, .search { animation: none; }
+  .layer img, .title i, .talk > button, .search { animation: none; }
   .back { transform: none; }
 }

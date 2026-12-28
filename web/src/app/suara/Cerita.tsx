@@ -14,8 +14,8 @@ const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 export interface Origin { x: number; y: number; r: number }
 
 /** One person's words, a picture and a speech bubble at a time; or two people's, side by side. */
-export default function Cerita({ q, ids, faces, origin, onPair, onClose }: {
-  q: string; ids: string[]; faces: Face[]; origin: Origin | null; onPair: (id: string) => void; onClose: () => void;
+export default function Cerita({ q, ids, faces, origin, held, onPair, onDetail, onClose }: {
+  q: string; ids: string[]; faces: Face[]; origin: Origin | null; held: boolean; onPair: (id: string) => void; onDetail: (quote: number) => void; onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const from = useRef(origin);
@@ -40,7 +40,7 @@ export default function Cerita({ q, ids, faces, origin, onPair, onClose }: {
   return (
     <dialog ref={dialog} tabIndex={-1} className={css.dialog} aria-label="Ucapan" onCancel={(e) => { e.preventDefault(); close(); }}>
       <div className={css.panels} data-two={ids.length > 1 || undefined}>
-        {ids.map((id) => <Panel key={id} q={q} id={id} alone={ids.length === 1} hold={choosing} />)}
+        {ids.map((id) => <Panel key={id} q={q} id={id} alone={ids.length === 1} hold={choosing || held} onDetail={onDetail} />)}
       </div>
       {ids.length === 1 && faces.length > 1 ? (
         <div className={css.tray} data-open={choosing || undefined}>
@@ -67,7 +67,7 @@ export default function Cerita({ q, ids, faces, origin, onPair, onClose }: {
   );
 }
 
-function Panel({ q, id, alone, hold }: { q: string; id: string; alone: boolean; hold: boolean }) {
+function Panel({ q, id, alone, hold, onDetail }: { q: string; id: string; alone: boolean; hold: boolean; onDetail: (quote: number) => void }) {
   const [story, setStory] = useState<Story | null | undefined>();
   const [at, setAt] = useState(0);
   // Alone, it moves on by itself like a story; two side by side wait for the reader.
@@ -88,14 +88,14 @@ function Panel({ q, id, alone, hold }: { q: string; id: string; alone: boolean; 
     return () => { live = false; };
   }, [q, id]);
   useEffect(() => {
-    if (!alone) return;
+    if (!alone || hold) return;
     const key = (e: KeyboardEvent) => {
       if (e.key === "ArrowRight") move(1);
       if (e.key === "ArrowLeft") move(-1);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [alone, move]);
+  }, [alone, hold, move]);
 
   if (!story) return <section className={css.panel}><p className={css.wait}>{story === null ? "Tidak ada ucapan yang bisa ditampilkan." : ""}</p></section>;
   const s = story.quotes[at], words = s.quote.split(" ");
@@ -148,6 +148,7 @@ function Panel({ q, id, alone, hold }: { q: string; id: string; alone: boolean; 
           {words.map((w, i) => <span key={i} className={css.word} style={{ animationDelay: `${Math.min(i * 42, 1600)}ms` }}>{w} </span>)}
         </blockquote>
         <p className={css.links}>
+          <button type="button" className={css.more} onClick={() => onDetail(s.id)}>{s.judged ? "Reaksi publik" : "Lihat detail"} →</button>
           {s.url ? <a href={s.url} target="_blank" rel="noreferrer">{s.outlets[0] ?? "Berita"} ↗</a> : null}
           <button type="button" onClick={share}>Bagikan</button>
           {alone && count > 1 ? <button type="button" onClick={() => { if (!auto && at === count - 1) setAt(0); setAuto((v) => !v); }}>{auto ? "Jeda" : "Putar"}</button> : null}

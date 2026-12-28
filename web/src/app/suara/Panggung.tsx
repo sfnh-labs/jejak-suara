@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { LogoMark } from "@/components/LogoMark";
 import { firstName, initials } from "@/lib/design";
 import type { Face, Stage } from "@/lib/suaraTypes";
+import Catatan from "./Catatan";
 import Cerita, { type Origin } from "./Cerita";
 import { Paper, PaperFilters } from "./Paper";
 import { radii, useCrowd } from "./useCrowd";
@@ -14,8 +15,8 @@ import css from "./panggung.module.css";
 
 /** Until someone touches it, the stage moves on by itself. */
 const TOUR_MS = 11_000;
-/** How long words stay up, as in `talk` in the CSS, and the breath before the next. */
-const TALK_MS = 5000, BREATH_MS = 900;
+/** The breath between one person's words and the next's. How long they stay up is `talk` in the CSS. */
+const BREATH_MS = 900;
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
@@ -25,7 +26,7 @@ const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 export default function Panggung({ initial }: { initial: Stage[] }) {
   const params = useSearchParams();
   const [topics, setTopics] = useState(initial);
-  const q = params.get("q"), tokoh = params.get("tokoh");
+  const q = params.get("q"), tokoh = params.get("tokoh"), detail = Number(params.get("ucapan")) || null;
   const asked = topics.findIndex((t) => t.q.toLowerCase() === q?.toLowerCase());
   const [tour, setTour] = useState(0);
   const [touring, setTouring] = useState(asked < 0);
@@ -37,7 +38,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
   const [now, setNow] = useState(last);
   const [playing, setPlaying] = useState(false);
   const [leaving, setLeaving] = useState<Face[]>([]);
-  const [talk, setTalk] = useState<{ face: Face; text: string; month: number } | null>(null);
+  const [talk, setTalk] = useState<({ face: Face } & Face["says"][number]) | null>(null);
   const [origin, setOrigin] = useState<Origin | null>(null);
   const [target, setTarget] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -49,7 +50,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
   const box = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const open = useMemo(() => (tokoh ?? "").split(",").filter(Boolean).slice(0, 2), [tokoh]);
-  const crowd = useCrowd(box, open.length > 0, useCallback((id: string) => setLeaving((l) => l.filter((f) => f.id !== id)), []));
+  const crowd = useCrowd(box, open.length > 0 || detail !== null, useCallback((id: string) => setLeaving((l) => l.filter((f) => f.id !== id)), []));
 
   const phone = size.w > 0 && size.w < 600;
   const faces = useMemo(() => topic.faces.slice(0, phone ? 11 : undefined), [topic, phone]);
@@ -57,7 +58,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
 
   // ------------------------------------------------------------- moving about
 
-  const setUrl = useCallback((next: { q: string; tokoh?: string }, push: boolean) => {
+  const setUrl = useCallback((next: { q: string; tokoh?: string; ucapan?: string }, push: boolean) => {
     const url = `/suara?${new URLSearchParams(next as Record<string, string>)}`;
     window.history[push ? "pushState" : "replaceState"](null, "", url);
   }, []);
@@ -70,10 +71,10 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
   }, [at, topics, setUrl]);
 
   useEffect(() => {
-    if (!touring || open.length || calm()) return;
+    if (!touring || open.length || detail || calm()) return;
     const t = setTimeout(() => { setSide(1); setTour((i) => (i + 1) % topics.length); }, TOUR_MS);
     return () => clearTimeout(t);
-  }, [touring, tour, open.length, topics.length]);
+  }, [touring, tour, open.length, detail, topics.length]);
 
   // A topic plays its months as it comes on: the faces grow as they speak.
   const shown = useRef<Stage | null>(null);
@@ -119,9 +120,11 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
 
   // ------------------------------------------------ what they say in passing
 
+  const turn = useRef(Math.floor(Math.random() * 100));
+  const heard = useRef(new Set<number>());
+  const quiet = open.length > 0 || detail !== null || playing || dragging;
   useEffect(() => {
-    if (open.length || playing || dragging) return;
-    let i = Math.floor(Math.random() * 100), hush: ReturnType<typeof setTimeout> | undefined;
+    if (quiet || talk) return;
     const say = () => {
       // Nothing said after the line. Held at a month, what was said nearest before it.
       const can = faces.filter((f) => f.says.some((s) => s.month <= now) && (spot(f.id)?.r ?? 0) > 20);
@@ -130,20 +133,28 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
         const latest = (f: Face) => f.says.reduce((m, s) => (s.month <= now ? Math.max(m, s.month) : m), -1);
         can.sort((a, b) => latest(b) - latest(a)).splice(4);
       }
-      const f = can[i++ % can.length], said = f.says.filter((s) => s.month <= now);
+      // The few with public reactions to show go first, once each.
+      for (const face of can) {
+        const s = face.says.find((x) => x.judged && x.month <= now && !heard.current.has(x.id));
+        if (s) { heard.current.add(s.id); return setTalk({ face, ...s }); }
+      }
+      const i = turn.current++, f = can[i % can.length], said = f.says.filter((s) => s.month <= now);
       setTalk({ face: f, ...(now < last ? said[said.length - 1] : said[i % said.length]) });
-      if (!calm()) hush = setTimeout(() => setTalk(null), TALK_MS);
     };
-    const first = setTimeout(say, 500);
-    const every = calm() ? undefined : setInterval(say, TALK_MS + BREATH_MS);
-    return () => { clearTimeout(first); clearInterval(every); clearTimeout(hush); setTalk(null); };
-  }, [faces, open.length, playing, dragging, spot, now, last]);
+    const t = setInterval(say, BREATH_MS);
+    return () => clearInterval(t);
+  }, [faces, quiet, talk, spot, now, last]);
+  useEffect(() => () => setTalk(null), [faces, quiet, now]);
+  const look = (id: number) => {
+    setTouring(false);
+    setUrl({ q: topic.q, ...(tokoh ? { tokoh } : {}), ucapan: String(id) }, true);
+  };
 
   // ----------------------------------------------------- wheel, swipe and keys
 
   const wheeled = useRef(0);
   useEffect(() => {
-    if (open.length) return;
+    if (open.length || detail) return;
     const el = root.current!;
     const wheel = (e: WheelEvent) => {
       if ((e.target as Element).closest("[data-strip]")) return;
@@ -161,7 +172,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
     el.addEventListener("wheel", wheel, { passive: false });
     window.addEventListener("keydown", key);
     return () => { el.removeEventListener("wheel", wheel); window.removeEventListener("keydown", key); };
-  }, [open.length, go, at]);
+  }, [open.length, detail, go, at]);
 
   const swipe = useRef<{ x: number; y: number } | null>(null);
 
@@ -281,14 +292,20 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
           </button>
         ))}
         {talk ? (
-          <p key={talk.face.id + talk.text} ref={crowd.follower(talk.face.id)} className={css.talk} aria-hidden>
-            <span><Paper tail="down" /><b>{talk.face.name} <i>{monthName(topic.months[talk.month])}</i></b>{talk.text}</span>
-          </p>
+          <div key={talk.id} ref={crowd.follower(talk.face.id)} className={css.talk}>
+            {/* It leaves when its animation ends, which hovering or focusing it holds. */}
+            <button type="button" onClick={() => look(talk.id)} onAnimationEnd={(e) => { if (e.target === e.currentTarget) setTalk(null); }}>
+              <Paper tail="down" />
+              <b>{talk.face.name} <i>{monthName(topic.months[talk.month])}</i></b>
+              {talk.text}
+              <em>{talk.judged ? "Reaksi publik" : "Lihat detail"} →</em>
+            </button>
+          </div>
         ) : null}
         <p className={css.hint} aria-live="polite">{notice || (dragging ? (target ? "Lepas untuk menyandingkan" : "Seret ke wajah lain") : "")}</p>
       </div>
 
-      <Waktu key={topic.q} stage={topic} now={Math.min(now, last)} talk={talk} onPick={(i) => { setPlaying(false); setNow(i); }} />
+      <Waktu key={`waktu ${topic.q}`} stage={topic} now={Math.min(now, last)} talk={talk} onPick={(i) => { setPlaying(false); setNow(i); }} />
 
       <div ref={strip} className={css.strip} data-strip role="group" aria-label="Topik">
         {topics.map((t, i) => (
@@ -305,10 +322,12 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
       </p>
 
       {open.length ? (
-        <Cerita key={topic.q} q={topic.q} ids={open} faces={topic.faces} origin={origin}
+        <Cerita key={`cerita ${topic.q}`} q={topic.q} ids={open} faces={topic.faces} origin={origin}
+          held={detail !== null} onDetail={look}
           onPair={(id) => setUrl({ q: topic.q, tokoh: [open[0], id].join(",") }, false)}
           onClose={() => setUrl({ q: topic.q }, false)} />
       ) : null}
+      {detail ? <Catatan key={`catatan ${detail}`} id={detail} onClose={() => setUrl({ q: topic.q, ...(tokoh ? { tokoh } : {}) }, false)} /> : null}
     </div>
   );
 }

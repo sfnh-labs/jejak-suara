@@ -10,16 +10,18 @@ import { groupOf, type GroupId } from "@/lib/groups";
 import { lquery, lqueryOne } from "@/lib/localDb";
 import { PERISTIWA_IMAGES, peristiwaImage } from "@/lib/peristiwa-images";
 import { figureImage } from "@/lib/tokoh-images";
-import type { Stage, Story, SuaraQuote, SuaraResult, SuaraSpeaker } from "@/lib/suaraTypes";
+import { withoutTitleRepeats } from "@/components/SummaryList";
+import { MIN_FIGURE_SAMPLE, toDisplayScore } from "@/lib/design";
+import type { Detail, Reaction, Stage, Story, SuaraQuote, SuaraResult, SuaraSpeaker } from "@/lib/suaraTypes";
 
 const REFRESH_MS = 30 * 60_000;
 export const PAGE = 20;
 
-interface Item extends SuaraQuote { group: GroupId }
+interface Item extends SuaraQuote { group: GroupId; event: number }
 interface Index { db: DatabaseSync; items: Map<number, Item>; at: number }
 
 // Kept on globalThis: next dev reloads this module on every edit.
-const store = globalThis as unknown as { suaraIndex?: Promise<Index> };
+const store = globalThis as unknown as { suaraIndex2?: Promise<Index> };
 
 /** Other ways a topic is written, searched together. */
 const SAME: string[][] = [
@@ -51,7 +53,7 @@ const WALL: { q: string; label: string; image: number }[] = [
 ];
 const FACES = 16;
 /** What a face says in passing: whole, and short enough to read as it floats by. */
-const PASSING = 95;
+const PASSING = 120;
 /** Quotes in one person's story, and the length that reads at a glance. */
 const SCENES = 10, SHORT = 150, LONGER = 260;
 
@@ -79,6 +81,9 @@ async function build(): Promise<Index> {
         AND length(q.quote) >= 25
       ORDER BY date, q.id`
   );
+  // The site's own floor for a score: fewer comments than this swing it too far.
+  const judged = new Set((await lquery<{ event_id: number }>(
+    "SELECT event_id FROM comments WHERE stance IS NOT NULL GROUP BY event_id HAVING count(*) >= ?", [MIN_FIGURE_SAMPLE])).map((r) => r.event_id));
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(":memory:");
   db.exec("CREATE VIRTUAL TABLE q USING fts5(quote, title, content='', tokenize='unicode61 remove_diacritics 2')");
@@ -101,6 +106,7 @@ async function build(): Promise<Index> {
       date: r.date, month: wibMonth(r.date), title: r.title ?? "", url: r.url && /^https?:\/\//.test(r.url) ? r.url : null,
       outlets: r.source ? [r.source] : [],
       record: r.event_kind === "record" && r.owner ? `/tokoh/${r.owner}/${r.event_id}` : null,
+      judged: judged.has(r.event_id), event: r.event_id,
       group: groupOf({ id: r.figure_id, role: r.role ?? "", positions: r.positions }),
     };
     seen.set(key, item);
@@ -117,11 +123,11 @@ function wibMonth(iso: string): string {
 }
 
 async function index(): Promise<Index> {
-  const current = store.suaraIndex;
+  const current = store.suaraIndex2;
   if (current && Date.now() - (await current).at < REFRESH_MS) return current;
-  store.suaraIndex = build();
-  store.suaraIndex.catch(() => { store.suaraIndex = undefined; });
-  return store.suaraIndex;
+  store.suaraIndex2 = build();
+  store.suaraIndex2.catch(() => { store.suaraIndex2 = undefined; });
+  return store.suaraIndex2;
 }
 
 /** The phrases a search covers: as typed, and the topic's other spellings. */
@@ -214,9 +220,12 @@ function topicImage(phrases: string[]): string | null {
   return id ? peristiwaImage(id) : null;
 }
 
-/** At most `n` of a list, evenly along it, the last one always in. */
-function spread<T>(list: T[], n: number): T[] {
-  return list.length <= n ? list : Array.from({ length: n }, (_, i) => list[Math.round((i * (list.length - 1)) / (n - 1))]);
+/** At most `n` of a list, evenly along it: of each stretch the one that weighs most, the first of equals. */
+function spread(list: Item[], n: number, weight: (i: Item) => number): Item[] {
+  if (list.length <= n) return list;
+  return Array.from({ length: n }, (_, i) => list
+    .slice(Math.floor((i * list.length) / n), Math.floor(((i + 1) * list.length) / n))
+    .reduce((best, x) => (weight(x) > weight(best) ? x : best)));
 }
 
 function byFigure(hits: Item[]): Item[][] {
@@ -256,14 +265,15 @@ export async function stage(q: string): Promise<Stage> {
     q: clean(q), label, image: topicImage(phrases), total: hits.length, months, perMonth: perMonth(hits), others: Math.max(0, people.length - FACES),
     faces: people.slice(0, FACES).map((p) => ({
       id: p[0].figure, name: p[0].name, role: p[0].role, avatar: p[0].avatar, count: p.length, perMonth: perMonth(p),
-      says: spread(p.filter((i) => i.quote.length <= PASSING), 8).map((i) => ({ text: i.quote, month: at.get(i.month)! })),
+      says: spread(p.filter((i) => i.quote.length <= PASSING), 8, (i) => Number(i.judged)).map((i) => ({ id: i.id, text: i.quote, month: at.get(i.month)!, judged: i.judged })),
     })),
   };
 }
 
 /**
  * One person's words on a topic, a few at a time, oldest first: spread evenly
- * over when they spoke, and in each stretch the one most outlets carried.
+ * over when they spoke, and in each stretch the one most outlets carried
+ * (of equals, one whose news has public reactions to show).
  * Only short ones, and those whole: a cut quote can say something else.
  */
 export async function story(q: string, figure: string): Promise<Story | null> {
@@ -272,11 +282,51 @@ export async function story(q: string, figure: string): Promise<Story | null> {
   if (!all.length) return null;
   const upTo = (n: number) => all.filter((i) => i.quote.length <= n);
   const from = [upTo(SHORT), upTo(LONGER), all].find((l) => l.length >= Math.min(3, all.length))!;
-  const n = Math.min(SCENES, from.length);
-  const quotes = Array.from({ length: n }, (_, i) => {
-    const part = from.slice(Math.floor((i * from.length) / n), Math.floor(((i + 1) * from.length) / n));
-    return part.reduce((best, x) => (x.outlets.length > best.outlets.length ? x : best));
-  });
+  const quotes = spread(from, SCENES, (i) => i.outlets.length + (i.judged ? 0.5 : 0));
   const { name, role, avatar } = all[0];
   return { id: figure, name, role, avatar, portrait: figureImage(figure, "portrait"), total: all.length, phrases, quotes };
+}
+
+/** A quote with its news: what happened, how the public reacted, and who reported it. */
+export async function detail(id: number): Promise<Detail | null> {
+  const item = (await index()).items.get(id);
+  if (!item) return null;
+  const { group: _group, event, ...quote } = item;
+  const [about, counts, comments, sources] = await Promise.all([
+    lqueryOne<{ name: string | null; summary: string | null; score: number | null; pct: number | null }>(
+      `SELECT f.name, es.summary_text AS summary, b.anomaly_pct AS pct,
+              (SELECT score FROM sentiment WHERE event_id = e.id
+                ORDER BY (channel = 'youtube') DESC, sample_size DESC LIMIT 1) AS score
+         FROM events e
+         LEFT JOIN figures f ON f.id = e.figure_id
+         LEFT JOIN event_summaries es ON es.event_id = e.id
+         LEFT JOIN buzzer_signals b ON b.event_id = e.id
+        WHERE e.id = ?`, [event]),
+    lqueryOne<Record<"p" | "u" | "n" | "fp" | "fu" | "fn", number>>(
+      `SELECT total(stance = 'positive') AS p, total(stance = 'neutral') AS u, total(stance = 'negative') AS n,
+              total(figure_stance = 'positive') AS fp, total(figure_stance = 'neutral') AS fu, total(figure_stance = 'negative') AS fn
+         FROM comments WHERE event_id = ?`, [event]),
+    lquery<Detail["comments"][number]>(
+      // Neutral on the news may still be praise or blame of the person in it.
+      `SELECT text, COALESCE(NULLIF(stance, 'neutral'), figure_stance, 'neutral') AS stance, COALESCE(like_count, 0) AS likes FROM comments
+        WHERE event_id = ? AND stance IS NOT NULL AND length(text) BETWEEN 12 AND 180
+        ORDER BY like_count DESC, id LIMIT 3`, [event]),
+    lquery<Detail["sources"][number]>(
+      `SELECT source, url, title FROM articles WHERE event_id = ? AND url LIKE 'http%' ORDER BY published_at, id`, [event]),
+  ]);
+  const reaction = (positive: number, neutral: number, negative: number, score?: number | null): Reaction | null => {
+    const total = positive + neutral + negative;
+    return total < MIN_FIGURE_SAMPLE ? null
+      : { positive, neutral, negative, total, score: toDisplayScore(score) ?? Math.round(((positive - negative) / total) * 100) };
+  };
+  const c = counts ?? { p: 0, u: 0, n: 0, fp: 0, fu: 0, fn: 0 };
+  const toward = about?.name ? reaction(c.fp, c.fu, c.fn) : null;
+  const { title, summary } = withoutTitleRepeats(item.title, about?.summary ?? null, about?.name ?? "");
+  return {
+    ...quote, title: title ?? item.title, reaction: reaction(c.p, c.u, c.n, about?.score), toward: toward && { ...toward, name: about!.name! },
+    collected: c.p + c.u + c.n, coordinated: Math.round(about?.pct ?? 0), comments,
+    summary: (summary ?? "").split("\n").map((l) => l.replace(/\s*\[Sumber[^\]]*\]/g, "").replace(/^\s*(?:[-*•–—]|\d+[.)])\s+/, "").trim()).filter(Boolean)
+      .map((l) => l[0].toUpperCase() + l.slice(1)),
+    sources: sources.filter((s, i) => sources.findIndex((x) => x.source === s.source) === i),
+  };
 }
