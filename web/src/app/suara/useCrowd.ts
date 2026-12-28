@@ -101,11 +101,11 @@ export function useCrowd(box: React.RefObject<HTMLElement | null>, paused: boole
         }
         const talk = followers.current.get(id);
         if (talk) {
-          const tw = talk.offsetWidth, th = talk.offsetHeight, above = b.y - b.r - th - 14 > -40;
+          const tw = talk.offsetWidth, th = talk.offsetHeight, above = b.y - b.r - th - 28 > -40;
           const x = Math.min(w - tw - 6, Math.max(6, b.x - tw / 2));
-          talk.style.transform = `translate(${x.toFixed(1)}px, ${(above ? b.y - b.r - th - 14 : b.y + b.r + 14).toFixed(1)}px)`;
+          talk.style.transform = `translate(${x.toFixed(1)}px, ${(above ? b.y - b.r - th - 28 : b.y + b.r + 34).toFixed(1)}px)`;
           talk.dataset.below = above ? "" : "1";
-          talk.style.setProperty("--tail", `${Math.min(tw - 26, Math.max(26, b.x - x)).toFixed(0)}px`);
+          talk.style.setProperty("--tail", `${Math.min(tw - 34, Math.max(34, b.x - x)).toFixed(0)}px`);
         }
       }
     };

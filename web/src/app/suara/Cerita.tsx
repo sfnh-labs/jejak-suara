@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { firstName, initials } from "@/lib/design";
 import type { Face, Story } from "@/lib/suaraTypes";
+import { Paper, Seal } from "./Paper";
 import { shareImage } from "./shareImage";
 import css from "./cerita.module.css";
 
@@ -73,6 +74,8 @@ function Panel({ q, id, alone, hold }: { q: string; id: string; alone: boolean; 
   const [auto, setAuto] = useState(() => alone && !calm());
   const [pressed, setPressed] = useState(false);
   const [note, setNote] = useState("");
+  // Where the picture stands beside the words, the tail points to it.
+  const [wide] = useState(() => matchMedia("(min-width: 900px)").matches);
   const press = useRef<{ x: number; at: number } | null>(null);
   const count = story?.quotes.length ?? 0;
   const move = useCallback((by: number) => setAt((i) => Math.max(0, Math.min(count - 1, i + by))), [count]);
@@ -139,9 +142,10 @@ function Panel({ q, id, alone, hold }: { q: string; id: string; alone: boolean; 
       </ol>
       <div className={css.who}><b>{story.name}</b><span>{story.role}</span></div>
       <div className={css.stage}>
-        <time key={`t${s.id}`} dateTime={s.date} className={css.date}>{MONTHS[when.getUTCMonth()]} {when.getUTCFullYear()}</time>
         <blockquote key={s.id} className={css.bubble} data-size={s.quote.length > 260 ? "s" : s.quote.length > 110 ? "m" : "l"} aria-live="polite">
-          {words.map((w, i) => <span key={i} style={{ animationDelay: `${Math.min(i * 42, 1600)}ms` }}>{w} </span>)}
+          <Paper tail={alone && wide ? "left" : "up"} />
+          <span className={css.date}><Seal month={MONTHS[when.getUTCMonth()]} year={when.getUTCFullYear()} iso={s.date} /></span>
+          {words.map((w, i) => <span key={i} className={css.word} style={{ animationDelay: `${Math.min(i * 42, 1600)}ms` }}>{w} </span>)}
         </blockquote>
         <p className={css.links}>
           {s.url ? <a href={s.url} target="_blank" rel="noreferrer">{s.outlets[0] ?? "Berita"} ↗</a> : null}

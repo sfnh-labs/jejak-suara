@@ -30,11 +30,10 @@
 .who b { display: block; font-size: clamp(20px, 2.2vw, 30px); font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
 .who span { display: block; margin-top: 3px; font-size: 14px; opacity: 0.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.stage { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; max-height: 72%; overflow-y: auto; box-sizing: border-box; padding: 20px clamp(16px, 4vw, 56px) 14px; }
-.date { display: inline-block; margin-bottom: 20px; padding: 5px 15px 6px; border-radius: 99px; background: var(--color-gold); color: var(--color-ink); font-size: clamp(15px, 1.5vw, 20px); font-weight: 800; animation: pop 0.4s cubic-bezier(0.3, 1.7, 0.5, 1); }
-.bubble { position: relative; width: fit-content; max-width: 900px; margin: 0; padding: 22px 28px 24px; border-radius: 28px; background: #fff; color: var(--color-ink); font-weight: 700; line-height: 1.24; letter-spacing: -0.015em; overflow-wrap: anywhere; box-shadow: 0 18px 50px #0007; transform-origin: 60px 0; animation: pop 0.45s cubic-bezier(0.3, 1.5, 0.5, 1); }
-.bubble::before { content: ""; position: absolute; left: 44px; top: -9px; width: 26px; height: 26px; border-radius: 4px; background: #fff; transform: rotate(45deg); }
-.bubble span { position: relative; display: inline; opacity: 0; animation: word 0.25s forwards; }
+.stage { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; max-height: 72%; overflow-y: auto; box-sizing: border-box; padding: 42px clamp(16px, 4vw, 56px) 14px; }
+.date { position: absolute; right: 18px; top: -42px; }
+.bubble { --tail: 62px; position: relative; z-index: 0; width: fit-content; min-width: 190px; max-width: 900px; box-sizing: border-box; margin: 0 8px 8px 0; padding: 30px 34px 28px; color: var(--color-ink); font-weight: 750; line-height: 1.24; letter-spacing: -0.015em; overflow-wrap: anywhere; transform-origin: 60px 0; animation: pop 0.45s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.word { opacity: 0; animation: word 0.25s forwards; }
 .bubble[data-size="l"] { font-size: clamp(24px, 3vw, 44px); }
 .bubble[data-size="m"] { font-size: clamp(19px, 2.2vw, 31px); }
 .bubble[data-size="s"] { font-size: clamp(16px, 1.5vw, 21px); }
@@ -44,7 +43,7 @@
 .links a, .links button, .pair { padding: 9px 17px 10px; border: 0; border-radius: 99px; background: #ffffff2e; color: #fff; text-decoration: none; backdrop-filter: blur(10px); }
 .links a:hover, .links button:hover, .pair:hover { background: #ffffff52; }
 .art { margin: 10px 0 0; font-size: 12px; opacity: 0.75; }
-.panels[data-two] .bubble { border-radius: 22px; padding: 16px 20px 18px; }
+.panels[data-two] .bubble { min-width: 0; padding: 26px 20px 20px; }
 .panels[data-two] .bubble[data-size="l"] { font-size: clamp(17px, 2vw, 30px); }
 .panels[data-two] .bubble[data-size="m"] { font-size: clamp(15px, 1.55vw, 23px); }
 .panels[data-two] .bubble[data-size="s"] { font-size: clamp(13px, 1.1vw, 17px); }
@@ -65,11 +64,11 @@
   .panels:not([data-two]) .picture::after { background: linear-gradient(90deg, transparent 80%, #0f183088), linear-gradient(#0f1830a6, transparent 20%); }
   .panels:not([data-two]) .stage { left: 46%; top: 90px; max-height: none; display: flex; flex-direction: column; align-items: flex-start; justify-content: safe center; }
   .panels:not([data-two]) .bubble { transform-origin: 0 50px; }
-  .panels:not([data-two]) .bubble::before { left: -9px; top: 40px; }
+  .panels:not([data-two]) .bubble { margin-left: 26px; }
   .panels:not([data-two]) .who { right: 58%; }
 }
 @media (max-width: 899px) { .who { right: 210px; } .panels[data-two] .who { right: 12px; } .panels[data-two] .panel + .panel .who { right: 66px; } }
 @media (max-width: 600px) { .panels[data-two] .who span { display: none; } .panels[data-two] .who b { font-size: 16px; } .panels[data-two] .links { font-size: 12px; } .panels[data-two] .links > * { padding: 7px 11px 8px; } .panels[data-two] .art { font-size: 11px; } }
 @media (prefers-reduced-motion: reduce) {
-  .bubble, .bubble span, .date, .picture img, .panel + .panel, .pick button { animation: none; transition: none; opacity: 1; }
+  .bubble, .word, .picture img, .panel + .panel, .pick button { animation: none; transition: none; opacity: 1; }
 }

@@ -7,6 +7,7 @@ import { LogoMark } from "@/components/LogoMark";
 import { firstName, initials } from "@/lib/design";
 import type { Face, Stage } from "@/lib/suaraTypes";
 import Cerita, { type Origin } from "./Cerita";
+import { Paper, PaperFilters } from "./Paper";
 import { radii, useCrowd } from "./useCrowd";
 import css from "./panggung.module.css";
 
@@ -203,6 +204,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
         root.current!.style.setProperty("--py", String(e.clientY / window.innerHeight - 0.5));
       }}
     >
+      <PaperFilters />
       <Backdrop src={topic.image} />
 
       <header className={css.top}>
@@ -272,7 +274,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
           </button>
         ))}
         {talk ? (
-          <p key={talk.id + talk.text} ref={crowd.follower(talk.id)} className={css.talk} aria-hidden><span>{talk.text}</span></p>
+          <p key={talk.id + talk.text} ref={crowd.follower(talk.id)} className={css.talk} aria-hidden><span><Paper tail="down" />{talk.text}</span></p>
         ) : null}
         <p className={css.hint} aria-live="polite">{notice || (dragging ? (target ? "Lepas untuk menyandingkan" : "Seret ke wajah lain") : "")}</p>
       </div>

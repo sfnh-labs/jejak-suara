@@ -33,13 +33,13 @@
 .face[data-target] img, .face[data-target] .initials { border-color: var(--color-gold); border-width: 7px; scale: 1.14; }
 .face[data-out] { pointer-events: none; }
 .initials { display: grid; place-items: center; background: linear-gradient(140deg, #c1563f, #6f2115); font-weight: 800; font-size: 36cqw; letter-spacing: -0.04em; }
-.name { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); padding: 0.16em 0.7em 0.2em; border-radius: 99px; background: #fff; color: var(--color-ink); font-size: clamp(11px, 11cqw, 20px); font-weight: 800; white-space: nowrap; }
+.name { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); padding: 0.16em 0.7em 0.2em; border-radius: 5px; background: #f7ecd2; color: var(--color-ink); box-shadow: 0 0 0 2px var(--color-ink); font-size: clamp(11px, 11cqw, 20px); font-weight: 800; white-space: nowrap; }
 
 .talk { position: absolute; left: 0; top: 0; z-index: 4; width: max-content; max-width: min(300px, 74vw); margin: 0; pointer-events: none; }
-.talk span { display: block; padding: 13px 18px 14px; border-radius: 22px; background: #fff; color: var(--color-ink); font-size: clamp(15px, 1.25vw, 18px); font-weight: 600; line-height: 1.32; box-shadow: 0 12px 34px #0007; transform-origin: var(--tail, 50%) 100%; animation: talk 4.1s both; }
-.talk[data-below="1"] span { transform-origin: var(--tail, 50%) 0; }
-.talk span::after { content: ""; position: absolute; left: var(--tail, 50%); bottom: -7px; width: 18px; height: 18px; margin-left: -9px; background: #fff; border-radius: 3px; transform: rotate(45deg); }
-.talk[data-below="1"] span::after { bottom: auto; top: -7px; }
+.talk > span { position: relative; z-index: 0; display: block; padding: 14px 20px 16px; color: var(--color-ink); font-size: clamp(15px, 1.25vw, 18px); font-weight: 700; line-height: 1.32; transform-origin: var(--tail, 50%) 100%; animation: talk 4.1s both; }
+.talk[data-below="1"] > span { transform-origin: var(--tail, 50%) 0; }
+/* Under its face, the tail goes up instead. */
+.talk[data-below="1"] svg { top: auto !important; bottom: calc(100% - 7px); transform: scaleY(-1); }
 @keyframes talk { 0% { transform: scale(0); } 8% { transform: scale(1.06); } 12%, 92% { transform: scale(1); opacity: 1; } 100% { transform: scale(0.7); opacity: 0; } }
 .hint { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; margin: 0 auto; width: fit-content; max-width: 90%; border-radius: 99px; background: var(--color-gold); color: var(--color-ink); font-weight: 800; font-size: 16px; pointer-events: none; }
 .hint:not(:empty) { padding: 9px 20px; }
@@ -73,6 +73,6 @@
   .month { width: 66px; font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .layer img, .title i, .talk span, .search { animation: none; }
+  .layer img, .title i, .talk > span, .search { animation: none; }
   .back { transform: none; }
 }
