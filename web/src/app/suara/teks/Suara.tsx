@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { formatDate, initials } from "@/lib/design";
 import { GROUPS } from "@/lib/groups";
 import type { SuaraQuote, SuaraResult, SuaraSpeaker } from "@/lib/suaraTypes";
-import { shareImage } from "./shareImage";
+import { shareImage } from "../shareImage";
 import css from "./suara.module.css";
 
 const TOPICS = ["MBG", "ijazah", "IKN", "korupsi", "tarif", "upah", "banjir", "Palestina"];
@@ -51,7 +51,7 @@ export default function Suara() {
   const go = (over: Record<string, string | null>, replace = false) => {
     const p = new URLSearchParams(params.toString());
     for (const [k, v] of Object.entries(over)) if (v) p.set(k, v); else p.delete(k);
-    router[replace ? "replace" : "push"](`/suara?${p}`, { scroll: false });
+    router[replace ? "replace" : "push"](`/suara/teks?${p}`, { scroll: false });
   };
 
   const key = params.toString();

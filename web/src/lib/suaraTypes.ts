@@ -28,3 +28,30 @@ export interface SuaraResult {
   /** Several picked: each one's quotes, for the columns. */
   perFigure: Record<string, SuaraQuote[]>;
 }
+
+export interface TopicTile { q: string; label: string; image: string | null; people: number; faces: string[] }
+
+export interface Face { id: string; name: string; role: string; avatar: string | null; count: number; perMonth: number[] }
+
+export interface Stage {
+  label: string;
+  image: string | null;
+  total: number;
+  months: string[];
+  perMonth: number[];
+  faces: Face[];
+  /** People beyond the ones shown. */
+  others: number;
+}
+
+export interface Story {
+  id: string;
+  name: string;
+  role: string;
+  avatar: string | null;
+  portrait: string | null;
+  /** All their quotes on the topic; `quotes` is a selection. */
+  total: number;
+  phrases: string[];
+  quotes: SuaraQuote[];
+}
