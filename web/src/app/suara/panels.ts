@@ -13,8 +13,8 @@ const cross = ([a, b]: Line, [c, d]: Line): Point => { const y = (c + d * a) / (
 const shift = ([a, b]: Line, by: number): Line => [a + by, b];
 
 /** Lines that cut `size` into unequal parts, tilted alternately, with the page's straight edges around them. */
-function cuts(parts: number, size: number, across: number, tilt: number, roll: () => number): Line[] {
-  const share = Array.from({ length: parts }, () => 0.85 + roll() * 0.4), all = share.reduce((a, b) => a + b, 0);
+function cuts(parts: number[], size: number, across: number, tilt: number, roll: () => number): Line[] {
+  const share = parts.map((p) => p * (0.9 + roll() * 0.25)), all = share.reduce((a, b) => a + b, 0);
   let sum = 0, way = roll() < 0.5 ? 1 : -1;
   return [[0, 0], ...share.slice(0, -1).map((s): Line => {
     sum += s;
@@ -24,27 +24,39 @@ function cuts(parts: number, size: number, across: number, tilt: number, roll: (
   }), [size, 0]];
 }
 
-/** How many panels each row holds, or each column: columns read top to bottom, so none sit two by two. */
-const SHAPES: Record<number, { cols?: number[][]; rows?: number[][] }> = {
-  1: { rows: [[1]] }, 2: { cols: [[1, 1]] },
-  3: { cols: [[1, 2], [2, 1], [1, 1, 1]] },
-  4: { rows: [[2, 2], [2, 2]], cols: [[1, 1, 2], [2, 1, 1], [1, 2, 1]] },
-  5: { rows: [[2, 3], [3, 2]], cols: [[2, 1, 2]] },
+/** How many panels each row of a portrait page holds. */
+const ROWS: Record<number, number[][]> = {
+  1: [[1]], 2: [[1, 1]], 3: [[1, 1, 1], [1, 2], [2, 1]], 4: [[2, 2], [1, 2, 1], [1, 1, 2], [2, 1, 1]],
 };
+/** The least a panel can be, and the most letters one of half the width can hold. */
+const LOW = 212, SLIM = 250, SLIM_TALL = 300, FEW = 105;
 
-export function layout(count: number, w: number, h: number, seed: number): Quad[] {
-  const roll = dice(seed);
-  let rows = Array<number>(count).fill(1), byRow = true;
-  if (w > h * 0.95) {
-    const s = SHAPES[count], fits = (l: number[]) => w >= 960 || l.length < 3;
-    const all = [...(s.rows ?? []).filter((r) => w >= 960 || Math.max(...r) < 3).map((r) => ({ r, byRow: true })), ...(s.cols ?? []).filter(fits).map((r) => ({ r, byRow: false }))];
-    const pick = all[Math.floor(roll() * all.length)] ?? { r: rows, byRow: false };
-    rows = pick.r; byRow = pick.byRow;
+/** Cuts a page into panels, `lengths` being the letters each must hold. Low and wide, it is cut into columns instead. */
+export function layout(lengths: number[], w: number, h: number, seed: number): Quad[] {
+  const roll = dice(seed), count = lengths.length, byRow = w < h;
+  let rows = Array<number>(count).fill(1);
+  // A row of two stands taller than a row of one.
+  const weigh = (r: number[]) => r.map((n) => (n > 1 ? 1.45 : 1));
+  if (byRow) {
+    const can = (ROWS[count] ?? []).map((r) => {
+      const all = weigh(r).reduce((x, y) => x + y, 0);
+      let k = 0, tight = 0;
+      r.forEach((n, i) => {
+        const own = lengths.slice(k, (k += n)), tall = (h * weigh(r)[i]) / all;
+        if (n === 1) tight += Math.max(0, LOW - tall) / 10;
+        else tight += w / 2 < SLIM || tall < SLIM_TALL ? 100 : Math.max(0, Math.max(...own) - FEW) / 10;
+      });
+      return { r, tight };
+    });
+    const least = Math.min(...can.map((c) => c.tight)), good = can.filter((c) => c.tight <= least).map((c) => c.r);
+    // Any cut but plain rows, where there is one.
+    const mixed = good.filter((r) => r.some((n) => n > 1)), from = mixed.length && roll() < 0.75 ? mixed : good;
+    rows = from[Math.floor(roll() * from.length)] ?? rows;
   }
   const gap = w < 600 ? 5 : 7, long = byRow ? h : w, short = byRow ? w : h;
-  const bands = cuts(rows.length, long, short, byRow ? Math.min(h * 0.07, (h / rows.length) * 0.13) : w * 0.05, roll);
+  const bands = cuts(byRow ? weigh(rows) : rows, long, short, byRow ? Math.min(h * 0.07, (h / rows.length) * 0.13) : w * 0.05, roll);
   return rows.flatMap((n, i) => {
-    const inner = cuts(n, short, long / rows.length, byRow ? w * 0.05 : h * 0.07, roll).map(([a, b], k): Line => (
+    const inner = cuts(Array<number>(n).fill(1), short, long / rows.length, byRow ? w * 0.07 : h * 0.07, roll).map(([a, b], k): Line => (
       // Tilted about the middle of its own band, not of the page.
       k === 0 || k === n ? [a, b] : [a - b * ((bands[i][0] + bands[i + 1][0]) / 2 - long / rows.length / 2), b]
     ));
@@ -83,17 +95,18 @@ const TALL = 853 / 640;
  * Where to hold the camera: near enough that the face can stand to one side
  * (or, in an upright panel, high up) and leave room for the words. Where that
  * can't be done with the picture filling the panel, it fills the face's side
- * only and fades into plain paper under the words.
+ * only and fades into plain paper under the words, as it does when told to
+ * stand `back`.
  */
-export function frame(panel: Box, [u, v, size]: [number, number, number], side: 1 | -1): Shot {
-  const { w, h } = panel, upright = w < h * 0.9, fill = Math.max(w, h / TALL);
+export function frame(panel: Box, [u, v, size]: [number, number, number], side: 1 | -1, back = false): Shot {
+  const { w, h } = panel, upright = !back && w < h * 0.9, fill = Math.max(w, h / TALL);
   const tx = upright ? w / 2 : side < 0 ? w * 0.24 : w * 0.76, ty = upright ? h * 0.3 : h * 0.5;
   // Wide enough that the picture still reaches the far edge with the face at tx.
   const reach = upright ? fill * 1.1 : Math.max(tx / u, (w - tx) / (1 - u));
   const most = Math.max(fill, Math.min(fill * 2.2, (h * (upright ? 0.8 : 1.6)) / size));
   const width = Math.min(most, Math.max(fill, reach, Math.min(w, h) * 0.5 / size)), height = width * TALL;
   const x = Math.min(0, Math.max(w - width, tx - u * width)), at = x + u * width, r = size * width * HEAD;
-  if (!upright && Math.max(at, w - at) - r < Math.max(SPEECH, w * 0.45)) {
+  if (back || (!upright && Math.max(at, w - at) - r < Math.max(SPEECH, w * 0.45))) {
     const near = Math.max(h / TALL, Math.min(h * 0.32, w * 0.16) / size / HEAD), half = size * near * HEAD;
     const from = side < 0 ? Math.min(0, half + 14 - u * near) : Math.max(w - near, w - half - 14 - u * near);
     const top = Math.min(0, Math.max(h - near * TALL, ty - v * near * TALL));

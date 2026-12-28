@@ -7,13 +7,30 @@
 .book .shuffle:hover { background: var(--color-gold); }
 .sheet { position: absolute; inset: 58px 16px 52px; touch-action: none; cursor: pointer; }
 .none { padding-top: 30vh; text-align: center; font-size: 19px; font-weight: 700; }
-.page { position: absolute; inset: 0; transform-origin: 0 100%; animation: turn 0.55s cubic-bezier(0.2, 0.9, 0.25, 1) both; }
-.page[data-back] { transform-origin: 100% 100%; animation-name: back; }
-@keyframes turn { from { transform: translateX(60%) rotate(5deg); opacity: 0; } }
-@keyframes back { from { transform: translateX(-60%) rotate(-5deg); opacity: 0; } }
+.pages { position: absolute; inset: 0; margin: auto; perspective: 2600px; animation: arrive 0.5s cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+@keyframes arrive { from { transform: translateY(30px) scale(0.96); opacity: 0; } }
+.side { position: absolute; left: 0; top: 0; }
+.side[data-right] { left: 50%; }
+.page { position: relative; box-sizing: border-box; background: #efe2c4; overflow: hidden; }
+.panels { position: relative; width: 100%; height: 100%; }
+.end { display: grid; place-items: center; height: 100%; margin: 0; font-size: 34px; font-weight: 900; letter-spacing: -0.03em; opacity: 0.35; }
+
+/* The leaf that turns: its front is one page and its back another. */
+.leaf { position: absolute; top: 0; z-index: 3; height: 100%; transform-origin: 0 50%; transform-style: preserve-3d; animation: over 0.75s cubic-bezier(0.45, 0.05, 0.3, 1) both; pointer-events: none; }
+.leaf[data-back] { animation-direction: reverse; animation-timing-function: cubic-bezier(0.7, 0, 0.55, 0.95); }
+.leaf > div { position: absolute; inset: 0; backface-visibility: hidden; }
+.leaf > div + div { transform: rotateY(180deg); }
+@keyframes over { to { transform: rotateY(-180deg); } }
+
+/* An opened book on a dark table: the paper dips toward the spine. */
+.open { background: radial-gradient(circle at 50% 40%, #2a3b6b, #0f1830 72%); color: #fff; }
+.open .page { color: var(--color-ink); border-radius: 3px; }
+.open .side { box-shadow: 0 14px 40px #0009; }
+.open .page::after { content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none; background: linear-gradient(90deg, #16130f66, #16130f1f 3%, transparent 9%); }
+.open .page[data-hand="left"]::after { transform: scaleX(-1); }
 
 /* Drawn in ink first; the colour comes as they speak. */
-.panel { position: absolute; }
+.panel { position: absolute; container-type: size; }
 .picture { position: absolute; inset: 0; background: #d8c69c; overflow: hidden; }
 .picture::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, #16130f 1.1px, transparent 1.5px) 0 0 / 6px 6px; opacity: 0.22; transition: opacity 0.6s; pointer-events: none; }
 .panel[data-on] .picture::after { opacity: 0; }
@@ -40,9 +57,9 @@
 
 .note, .news { position: absolute; z-index: 1; box-sizing: border-box; margin: 0; padding: 4px 10px 5px; border: 2px solid var(--color-ink); background: #f3cf72; font-size: 12px; font-weight: 800; line-height: 1.2; }
 .note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.news { width: fit-content; padding: 8px 13px 9px; font-size: clamp(14px, 1.2vw, 18px); line-height: 1.25; }
-.cover { position: absolute; margin: 0; color: #f7ecd2; font-family: var(--font-sans); font-size: clamp(38px, 5vw, 84px); font-weight: 900; line-height: 0.95; letter-spacing: -0.04em; overflow-wrap: anywhere; -webkit-text-stroke: 10px var(--color-ink); paint-order: stroke fill; }
-.cover span { display: block; margin-bottom: 8px; font-size: clamp(14px, 1.3vw, 20px); letter-spacing: 0; -webkit-text-stroke-width: 6px; }
+.news { width: fit-content; padding: 8px 13px 9px; font-size: clamp(13px, 3.4cqw, 18px); line-height: 1.25; }
+.cover { position: absolute; margin: 0; color: #f7ecd2; font-family: var(--font-sans); font-size: clamp(30px, min(15cqw, 30cqh), 84px); font-weight: 900; line-height: 0.95; letter-spacing: -0.04em; overflow-wrap: anywhere; -webkit-text-stroke: 10px var(--color-ink); paint-order: stroke fill; }
+.cover span { display: block; margin-bottom: 8px; font-size: clamp(13px, 3.4cqw, 20px); letter-spacing: 0; -webkit-text-stroke-width: 6px; }
 
 .book .bubble { position: absolute; z-index: 2; box-sizing: border-box; border: 0; padding: 11px 16px 13px; background: none; color: var(--color-ink); text-align: left; font-weight: 700; line-height: 1.3; overflow-wrap: break-word; animation: pop 0.42s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
 .bubble[data-place="right"] { transform-origin: 0 var(--tail-y); }
@@ -52,6 +69,7 @@
 .bubble b { display: block; margin-bottom: 3px; color: #8b2e1f; font-size: max(11.5px, 0.84em); font-weight: 900; line-height: 1.2; }
 .bubble em { display: block; margin-top: 5px; color: #8b2e1f; font-size: max(11.5px, 0.84em); font-style: normal; font-weight: 800; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .bubble:hover em { color: var(--color-ink); }
+.book .page[data-read] .bubble { animation: none; }
 @keyframes pop { from { transform: scale(0); } }
 
 .foot { position: absolute; left: 18px; right: 16px; bottom: 0; height: 52px; display: flex; align-items: center; gap: 10px; }
@@ -62,6 +80,21 @@
 .book .foot button:disabled { opacity: 0.25; cursor: default; }
 .book .foot button[data-ready]:not(:disabled) { background: var(--color-gold); animation: nudge 1.1s ease-in-out infinite alternate; }
 @keyframes nudge { to { transform: translateX(5px); } }
+.open .shuffle, .open .foot button { border-color: #fff; }
+.open .shuffle:hover, .book.open .foot button:hover:not(:disabled), .book.open .foot button[data-ready]:not(:disabled) { color: var(--color-ink); border-color: var(--color-gold); }
+/* On a wide screen everything but the book moves to its sides, and the book gets the whole height. */
+@media (min-aspect-ratio: 17/10) and (min-height: 520px) and (min-width: 1000px) {
+  .sheet { inset: 14px 186px; }
+  .head { left: 22px; right: auto; top: 22px; width: 150px; height: auto; flex-direction: column; align-items: flex-start; gap: 18px; padding: 0; }
+  .head p { white-space: normal; overflow: visible; }
+  .head b { display: block; margin-top: 2px; color: var(--color-gold); font-size: 32px; line-height: 1; letter-spacing: -0.03em; }
+  .foot { position: static; }
+  .foot p { position: absolute; left: 22px; bottom: 20px; width: 146px; margin: 0; font-size: 12px; line-height: 1.4; opacity: 0.85; }
+  .foot > button, .foot > span { position: absolute; bottom: 20px; }
+  .foot > button:first-of-type { right: 122px; }
+  .foot > span { right: 68px; bottom: 30px; }
+  .foot > button:last-of-type { right: 20px; }
+}
 @media (max-width: 600px) {
   .head span { display: none; }
   .head p { font-size: 19px; }
@@ -70,6 +103,6 @@
   .foot p { font-size: 11px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .page, .book .bubble, .book .foot button[data-ready]:not(:disabled) { animation: none; }
+  .pages, .leaf, .book .bubble, .book .foot button[data-ready]:not(:disabled) { animation: none; }
   .shot, .view, .picture::after { transition: none; }
 }

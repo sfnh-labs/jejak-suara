@@ -58,7 +58,7 @@ const FACES = 16;
 const PASSING = 120;
 /** Quotes in one person's story, and the length that reads at a glance. */
 const SCENES = 10, SHORT = 150, LONGER = 260;
-const COMIC_PAGES = 8;
+const COMIC_PAGES = 12;
 
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -318,10 +318,10 @@ export async function comic(q: string, figures: string[], seed: number, most: nu
   const pool = [upTo(PASSING), upTo(SHORT), upTo(LONGER)].find(has) ?? upTo(LONGER);
   if (!pool.length) return [];
   const roll = dice(seed), day = (i: Item) => new Date(i.date).getTime() / 86_400_000;
-  const count = Math.min(most < 3 ? COMIC_PAGES * 1.5 : COMIC_PAGES, Math.max(1, Math.floor(pool.length / Math.max(3, most))));
+  const count = Math.min(COMIC_PAGES, Math.max(1, Math.floor(pool.length / Math.max(3, most))));
   return Array.from({ length: count }, (_, k) => {
     const stretch = pool.slice(Math.floor((k * pool.length) / count), Math.floor(((k + 1) * pool.length) / count));
-    const panels = Math.min(most, 3 + Math.floor(roll() * Math.max(1, most - 2)));
+    const panels = most - (most > 2 && roll() < 0.3 ? 1 : 0);
     let best: Item[] = [], least = Infinity;
     for (let t = 0; t < 24; t++) {
       const from = stretch[Math.floor(roll() * stretch.length)];

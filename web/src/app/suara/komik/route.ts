@@ -8,5 +8,5 @@ export async function GET(req: Request) {
   if (!isCurationHost()) return new Response("Not found", { status: 404 });
   const p = new URL(req.url).searchParams;
   const figures = (p.get("tokoh") ?? "").split(",").filter(Boolean).slice(0, 4);
-  return Response.json(await comic((p.get("q") ?? "").slice(0, 80), figures, Number(p.get("acak")) || 1, Math.min(5, Math.max(2, Number(p.get("isi")) || 5))));
+  return Response.json(await comic((p.get("q") ?? "").slice(0, 80), figures, Number(p.get("acak")) || 1, Math.min(4, Math.max(2, Number(p.get("isi")) || 3))));
 }

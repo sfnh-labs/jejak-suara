@@ -5,7 +5,7 @@ import { initials } from "@/lib/design";
 import type { ComicPage, Turn } from "@/lib/suaraTypes";
 import Layar, { type Origin } from "./Layar";
 import { Paper } from "./Paper";
-import { bounds, frame, inside, layout, room, stand, type Quad } from "./panels";
+import { bounds, frame, inside, layout, room, stand, type Quad, type Room, type Shot } from "./panels";
 import css from "./komik.module.css";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
@@ -18,7 +18,7 @@ function caption(turn: Turn, before: Turn | undefined): string {
   const d = local(turn.date), date = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
   if (!before) return date;
   const days = Math.floor(d.getTime() / 86_400_000) - Math.floor(local(before.date).getTime() / 86_400_000);
-  if (before.event === turn.event) return `Di berita yang sama · ${date}`;
+  if (before.event === turn.event) return `Berita yang sama · ${date}`;
   if (days < 1) return `Hari yang sama · ${date}`;
   return `${days < 14 ? `${days} hari` : days < 60 ? `${Math.round(days / 7)} minggu` : `${Math.round(days / 30.4)} bulan`} kemudian · ${date}`;
 }
@@ -43,26 +43,37 @@ function panelsOf(page: ComicPage): Panel[] {
   return list;
 }
 
-/** A topic read as a comic: a page at a time, each panel coloured in as its person speaks. */
+/** Pages are portrait: two to an opened book where there's room, one on a phone. */
+function shape({ w, h }: { w: number; h: number }) {
+  const spread = w >= 860 && h >= 480 && w > h * 1.15, low = !spread && w > h;
+  const page = { w: Math.floor(spread ? Math.min(w / 2, h * 0.74) : low ? w : Math.min(w, h * 0.8)), h };
+  return { spread, page, most: low ? 2 : h >= 860 && page.w >= 600 ? 4 : h >= 710 && page.w >= 500 ? 3 : 2 };
+}
+
+const sizeOf = (p: ComicPage | undefined) => (p ? p.turns.length + (p.scene ? 1 : 0) : 0);
+
+/** A topic read as a comic book, each panel coloured in as its person speaks. */
 export default function Komik({ q, label, ids, seed, origin, held, onDetail, onShuffle, onClose }: {
   q: string; label: string; ids: string[]; seed: number; origin: Origin | null; held: boolean; onDetail: (quote: number) => void; onShuffle: () => void; onClose: () => void;
 }) {
   const [book, setBook] = useState<{ seed: number; pages: ComicPage[] | null } | null>(null);
+  /** The page read, the left one of two; and the one being turned from. */
   const [at, setAt] = useState(0);
-  const [turned, setTurned] = useState<1 | -1>(1);
+  const [from, setFrom] = useState<number | null>(null);
   const [said, setSaid] = useState(1);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const sheet = useRef<HTMLDivElement>(null);
   const tokoh = ids.join(",");
+  const { spread, page, most } = shape(size), ready = size.w > 0, per = spread ? 2 : 1;
 
   useEffect(() => {
+    if (!ready) return;
     let live = true;
-    const isi = window.innerWidth < 600 ? 2 : window.innerHeight < 560 ? 3 : window.innerWidth < 1000 ? 4 : 5;
-    fetch(`/suara/komik?${new URLSearchParams({ q, tokoh, acak: String(seed), isi: String(isi) })}`)
+    fetch(`/suara/komik?${new URLSearchParams({ q, tokoh, acak: String(seed), isi: String(most) })}`)
       .then((r) => (r.ok ? r.json() : null)).catch(() => null)
-      .then((pages: ComicPage[] | null) => { if (live) { setBook({ seed, pages }); setAt(0); setTurned(1); setSaid(calm() ? 9 : 1); } });
+      .then((pages: ComicPage[] | null) => { if (live) { setBook({ seed, pages }); setAt(0); setFrom(null); setSaid(calm() ? Infinity : 1); } });
     return () => { live = false; };
-  }, [q, tokoh, seed]);
+  }, [q, tokoh, seed, ready, most]);
   useEffect(() => {
     const el = sheet.current!;
     const measure = () => setSize({ w: el.clientWidth, h: el.clientHeight });
@@ -72,26 +83,28 @@ export default function Komik({ q, label, ids, seed, origin, held, onDetail, onS
     return () => watch.disconnect();
   }, []);
 
-  const pages = book?.pages, page = pages?.[at], count = pages?.length ?? 0;
-  const panels = useMemo(() => (page ? panelsOf(page) : []), [page]);
-  const quads = useMemo(() => (size.w && panels.length ? layout(panels.length, size.w, size.h, (book?.seed ?? 1) * 31 + at) : []), [size, panels, book, at]);
+  const pages = book?.pages, count = pages?.length ?? 0;
+  const left = at - (at % per), openings = Math.ceil(count / per);
+  const shown = pages?.slice(left, left + per) ?? [];
+  const total = shown.reduce((n, p) => n + sizeOf(p), 0);
 
   const turn = (by: 1 | -1) => {
-    if (at + by < 0 || at + by >= count) return;
-    setTurned(by);
-    setAt(at + by);
+    const to = left + by * per;
+    if (to < 0 || to >= count) return;
+    setFrom(calm() ? null : left);
+    setAt(to);
     // A page gone back to has been read.
-    setSaid(by < 0 || calm() ? 9 : 1);
+    setSaid(by < 0 || calm() ? Infinity : 1);
   };
-  const on = () => (said < panels.length ? setSaid(said + 1) : turn(1));
+  const on = () => (said < total ? setSaid(said + 1) : turn(1));
 
   // They speak in turn, each given the time their words take to read.
   useEffect(() => {
-    if (held || !panels.length || said >= panels.length) return;
-    const now = panels[said - 1];
+    if (held || from !== null || said >= total) return;
+    const panels = (pages ?? []).slice(left, left + per).flatMap(panelsOf), now = panels[said - 1];
     const t = setTimeout(() => setSaid((n) => n + 1), now.kind === "scene" ? 1700 : 1000 + now.turn.quote.length * 34);
     return () => clearTimeout(t);
-  }, [held, panels, said]);
+  }, [held, from, pages, left, per, said, total]);
   useEffect(() => {
     if (held) return;
     const key = (e: KeyboardEvent) => {
@@ -101,15 +114,25 @@ export default function Komik({ q, label, ids, seed, origin, held, onDetail, onS
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
-  // The next page's pictures, before it's turned to.
+  // The next pages' pictures, before they're turned to.
   useEffect(() => {
-    const next = pages?.[at + 1];
-    for (const src of next ? [next.scene?.image, ...next.turns.map((t) => t.portrait)] : []) if (src) new Image().src = src;
-  }, [pages, at]);
+    for (const next of pages?.slice(left + per, left + per * 2) ?? []) {
+      for (const src of [next.scene?.image, ...next.turns.map((t) => t.portrait)]) if (src) new Image().src = src;
+    }
+  }, [pages, left, per]);
 
+  /** A page by its number, with so many of its panels spoken. */
+  const leaf = (n: number, spoken: number) => (
+    <Page key={`${book!.seed} ${n}`} page={pages?.[n]} seed={book!.seed * 31 + n} label={n === 0 ? label : null} size={page} said={spoken}
+      hand={!spread ? "only" : n % 2 ? "right" : "left"} last={n >= count} onDetail={onDetail} />
+  );
+  // The first to speak waits for the page to land; what has been read is there at once.
+  const now = (n: number) => (from !== null && said < Infinity ? 0 : n === left ? said : said - sizeOf(pages?.[left]));
+  // While a leaf turns, one side of the book is still the old opening's and the other already the new one's.
+  const ahead = from !== null && from < left, old = from ?? left;
   const press = useRef<{ x: number } | null>(null);
   return (
-    <Layar label={`Komik: ${label}`} origin={origin} onClose={onClose} className={css.book}>
+    <Layar label={`Komik: ${label}`} origin={origin} onClose={onClose} className={`${css.book} ${spread ? css.open : ""}`}>
       <div className={css.head}>
         <p><span>Apa kata mereka soal </span><b>{label}</b></p>
         <button type="button" className={css.shuffle} onClick={onShuffle}>Acak lagi</button>
@@ -121,25 +144,57 @@ export default function Komik({ q, label, ids, seed, origin, held, onDetail, onS
           const p = press.current, r = e.currentTarget.getBoundingClientRect();
           press.current = null;
           if (!p) return;
-          const by = e.clientX - p.x;
+          const by = e.clientX - p.x, edge = (r.width - page.w * per) / 2 + page.w * 0.14;
           if (Math.abs(by) > 45) turn(by < 0 ? 1 : -1);
-          else if (e.clientX - r.left < r.width * 0.12) turn(-1);
+          else if (e.clientX - r.left < edge) turn(-1);
           else on();
         }}
         onPointerCancel={() => { press.current = null; }}
       >
         {book && !count ? <p className={css.none}>{pages ? "Belum ada ucapan yang cukup pendek untuk komik." : "Komik gagal dimuat. Coba lagi."}</p> : null}
-        <div key={`${book?.seed} ${at}`} className={css.page} data-back={turned < 0 || undefined}>
-          {quads.map((quad, i) => <PanelView key={i} quad={quad} panel={panels[i]} label={at === 0 ? label : null} on={i < said} onDetail={onDetail} />)}
-        </div>
+        {book && count ? (
+          <div key={book.seed} className={css.pages} style={{ width: page.w * per, height: page.h }}>
+            {spread ? (
+              <>
+                <div className={css.side}>{ahead ? leaf(old, Infinity) : leaf(left, now(left))}</div>
+                <div className={css.side} data-right>{from !== null && !ahead ? leaf(old + 1, Infinity) : leaf(left + 1, now(left + 1))}</div>
+              </>
+            ) : <div className={css.side}>{from !== null && !ahead ? leaf(old, Infinity) : leaf(left, now(left))}</div>}
+            {from !== null ? (
+              <div key={`${from} ${left}`} className={css.leaf} data-back={!ahead || undefined} style={{ width: page.w, left: spread ? page.w : 0 }}
+                onAnimationEnd={(e) => { if (e.target === e.currentTarget) setFrom(null); }}>
+                <div>{ahead ? leaf(old + per - 1, Infinity) : leaf(left + per - 1, Infinity)}</div>
+                <div>{spread ? (ahead ? leaf(left, now(left)) : leaf(old, Infinity)) : <div className={css.page} style={{ width: page.w, height: page.h }} />}</div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
       <div className={css.foot}>
         <p>Diucapkan terpisah lalu disusun menurut tanggal, <b>bukan percakapan langsung</b>. Ilustrasi, bukan foto.</p>
-        <button type="button" aria-label="Halaman sebelumnya" disabled={at === 0} onClick={() => turn(-1)}>←</button>
-        <span aria-live="polite">{count ? `${at + 1} / ${count}` : ""}</span>
-        <button type="button" aria-label="Halaman berikutnya" disabled={at >= count - 1} data-ready={said >= panels.length || undefined} onClick={() => turn(1)}>→</button>
+        <button type="button" aria-label="Halaman sebelumnya" disabled={left === 0} onClick={() => turn(-1)}>←</button>
+        <span aria-live="polite">{count ? `${left / per + 1} / ${openings}` : ""}</span>
+        <button type="button" aria-label="Halaman berikutnya" disabled={left + per >= count} data-ready={(said >= total && from === null) || undefined} onClick={() => turn(1)}>→</button>
       </div>
     </Layar>
+  );
+}
+
+/** One portrait page. Past the end of the comic, a blank one. */
+function Page({ page, seed, label, size, said, hand, last, onDetail }: {
+  page: ComicPage | undefined; seed: number; label: string | null; size: { w: number; h: number }; said: number; hand: "left" | "right" | "only"; last: boolean; onDetail: (quote: number) => void;
+}) {
+  const margin = hand === "only" ? 0 : 14;
+  const panels = useMemo(() => (page ? panelsOf(page) : []), [page]);
+  const quads = useMemo(() => layout(panels.map((p) => (p.kind === "turn" ? p.turn.quote.length : 0)), size.w - margin * 2, size.h - margin * 2, seed), [panels, size.w, size.h, margin, seed]);
+  return (
+    <div className={css.page} data-hand={hand} data-read={said === Infinity || undefined} style={{ width: size.w, height: size.h, padding: margin }}>
+      {last ? <p className={css.end}>Tamat</p> : (
+        <div className={css.panels}>
+          {panels.map((panel, i) => <PanelView key={i} quad={quads[i]} panel={panel} label={label} on={i < said} onDetail={onDetail} />)}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -147,7 +202,18 @@ function PanelView({ quad, panel, label, on, onDetail }: { quad: Quad; panel: Pa
   const box = bounds(quad), points = quad.map(([x, y]) => [x - box.x, y - box.y]);
   const cut = `polygon(${points.map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(",")})`;
   const safe = inside(quad, 12);
-  const top = 32, shot = panel.kind !== "turn" ? null : panel.turn.portrait ? frame(box, panel.turn.face ?? [0.5, 0.25, 0.4], panel.side) : stand(box, panel.side);
+  // The words keep clear of the narrator's box, and of the face: if they can't, the camera steps back.
+  const words = { ...safe, y: safe.y + 32, h: safe.h - 32 }, most = safe.w > 420 ? 18 : 16;
+  let shot: Shot | null = null, place: Room | null = null;
+  if (panel.kind === "turn") {
+    const { portrait, face, quote } = panel.turn;
+    shot = portrait ? frame(box, face ?? [0.5, 0.25, 0.4], panel.side) : stand(box, panel.side);
+    place = room(words, shot.face, quote, most);
+    if (portrait && (place.over || place.font < 13)) {
+      const far = frame(box, face ?? [0.5, 0.25, 0.4], panel.side, true), there = room(words, far.face, quote, most);
+      if (place.over ? !there.over : there.font > place.font && !there.over) { shot = far; place = there; }
+    }
+  }
   const [light, dark] = INKS[panel.kind === "turn" ? panel.ink % INKS.length : 0];
   return (
     <section className={css.panel} data-on={on || undefined} style={{ left: box.x, top: box.y, width: box.w, height: box.h }} aria-label={panel.kind === "turn" ? panel.turn.name : undefined} aria-hidden={!on}>
@@ -169,7 +235,7 @@ function PanelView({ quad, panel, label, on, onDetail }: { quad: Quad; panel: Pa
       ) : (
         <>
           <p className={css.note} style={{ left: safe.x, top: safe.y, maxWidth: safe.w }}>{panel.note}</p>
-          {on ? <Bubble turn={panel.turn} safe={{ ...safe, y: safe.y + top, h: safe.h - top }} face={shot!.face} onDetail={onDetail} /> : null}
+          {on ? <Bubble turn={panel.turn} room={place!} face={shot!.face} onDetail={onDetail} /> : null}
         </>
       )}
     </section>
@@ -177,9 +243,8 @@ function PanelView({ quad, panel, label, on, onDetail }: { quad: Quad; panel: Pa
 }
 
 /** The words, beside the face that says them. */
-function Bubble({ turn, safe, face, onDetail }: { turn: Turn; safe: ReturnType<typeof inside>; face: { x: number; y: number; r: number }; onDetail: (quote: number) => void }) {
+function Bubble({ turn, room: r, face, onDetail }: { turn: Turn; room: Room; face: { x: number; y: number; r: number }; onDetail: (quote: number) => void }) {
   const el = useRef<HTMLButtonElement>(null);
-  const r = room(safe, face, turn.quote, safe.w > 420 ? 18 : 16);
   useLayoutEffect(() => {
     const b = el.current!, { box, side } = r, flat = side === "left" || side === "right";
     let font = r.font, width = r.width;
