@@ -10,7 +10,7 @@ import { groupOf, type GroupId } from "@/lib/groups";
 import { lquery, lqueryOne } from "@/lib/localDb";
 import { PERISTIWA_IMAGES, peristiwaImage } from "@/lib/peristiwa-images";
 import { figureImage } from "@/lib/tokoh-images";
-import type { Stage, Story, SuaraQuote, SuaraResult, SuaraSpeaker, TopicTile } from "@/lib/suaraTypes";
+import type { Stage, Story, SuaraQuote, SuaraResult, SuaraSpeaker } from "@/lib/suaraTypes";
 
 const REFRESH_MS = 30 * 60_000;
 export const PAGE = 20;
@@ -49,7 +49,9 @@ const WALL: { q: string; label: string; image: number }[] = [
   { q: "sekolah rakyat", label: "Sekolah Rakyat", image: 1558 },
   { q: "sepak bola", label: "Sepak Bola", image: 22472 },
 ];
-const FACES = 18;
+const FACES = 16;
+/** What a face says in passing: whole, and short enough to read as it floats by. */
+const PASSING = 95;
 /** Quotes in one person's story, and the length that reads at a glance. */
 const SCENES = 10, SHORT = 150, LONGER = 260;
 
@@ -218,12 +220,9 @@ function byFigure(hits: Item[]): Item[][] {
   return [...m.values()].sort((a, b) => b.length - a.length || a[0].name.localeCompare(b[0].name, "id"));
 }
 
-export async function topicWall(): Promise<TopicTile[]> {
-  return Promise.all(WALL.map(async (w) => {
-    const people = byFigure(await hitsFor(phrasesOf(w.q)));
-    return { q: w.q, label: w.label, image: peristiwaImage(w.image), people: people.length,
-             faces: people.map((p) => p[0].avatar).filter((a): a is string => a !== null).slice(0, 4) };
-  }));
+/** Every topic of the wall, ready to move between without loading. */
+export async function deck(): Promise<Stage[]> {
+  return Promise.all(WALL.map((w) => stage(w.q)));
 }
 
 /** Who talks about a topic, and how much in each month from the first to the last. */
@@ -249,9 +248,10 @@ export async function stage(q: string): Promise<Stage> {
   };
   const people = byFigure(hits);
   return {
-    label, image: topicImage(phrases), total: hits.length, months, perMonth: perMonth(hits), others: Math.max(0, people.length - FACES),
+    q: clean(q), label, image: topicImage(phrases), total: hits.length, months, perMonth: perMonth(hits), others: Math.max(0, people.length - FACES),
     faces: people.slice(0, FACES).map((p) => ({
       id: p[0].figure, name: p[0].name, role: p[0].role, avatar: p[0].avatar, count: p.length, perMonth: perMonth(p),
+      says: p.filter((i) => i.quote.length <= PASSING).slice(-3).map((i) => i.quote),
     })),
   };
 }

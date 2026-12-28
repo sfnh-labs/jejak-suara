@@ -29,11 +29,10 @@ export interface SuaraResult {
   perFigure: Record<string, SuaraQuote[]>;
 }
 
-export interface TopicTile { q: string; label: string; image: string | null; people: number; faces: string[] }
-
-export interface Face { id: string; name: string; role: string; avatar: string | null; count: number; perMonth: number[] }
+export interface Face { id: string; name: string; role: string; avatar: string | null; count: number; perMonth: number[]; says: string[] }
 
 export interface Stage {
+  q: string;
   label: string;
   image: string | null;
   total: number;
