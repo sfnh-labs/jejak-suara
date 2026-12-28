@@ -31,7 +31,7 @@ Each run reviews up to REVIEW_BUDGET points: those the curator answered
 first (they calibrate it), then the last RECENT_DAYS, newest first, then the
 backlog. A point is asked again only when its proposal changes.
 
-    python -m jejak.cli review-points [--budget N]
+    python -m jejak.cli review-points [--budget N] [--skip KIND]
 """
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ import re
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from typing import Collection
 
 from . import llm
 
@@ -190,10 +191,12 @@ def _ask(evidence: str, question: str) -> dict:
     return {**out["structured"], "model": out["model"]}
 
 
-def _due(conn: sqlite3.Connection, limit: int) -> list[sqlite3.Row]:
-    """Points with no review of their current proposal: those the curator
-    answered first, then the recent ones newest first, then the rest."""
-    marks = ",".join("?" * len(KINDS))
+def _due(conn: sqlite3.Connection, limit: int, skip: Collection[str] = ()) -> list[sqlite3.Row]:
+    """Points with no review of their current proposal, of the kinds not in
+    `skip`: those the curator answered first, then the recent ones newest
+    first, then the rest."""
+    kinds = [k for k in KINDS if k not in skip]
+    marks = ",".join("?" * len(kinds))
     return conn.execute(
         f"""SELECT p.* FROM curation_points p
               JOIN events e ON e.id = p.event_id
@@ -206,14 +209,15 @@ def _due(conn: sqlite3.Connection, limit: int) -> list[sqlite3.Row]:
              ORDER BY p.answered_by = 'curator' DESC,
                       e.event_date >= date('now', ?) DESC,
                       e.event_date DESC, p.id
-             LIMIT ?""", (*KINDS, f"-{RECENT_DAYS} days", limit)).fetchall()
+             LIMIT ?""", (*kinds, f"-{RECENT_DAYS} days", limit)).fetchall()
 
 
-def review_points(conn: sqlite3.Connection, budget: int | None = None) -> dict:
+def review_points(conn: sqlite3.Connection, budget: int | None = None,
+                  skip: Collection[str] = ()) -> dict:
     """Ask Sonnet up to `budget` due points; stops early when Claude is off
     (out of usage, not signed in) or the pipeline has spent its Claude
     allowance for this usage window (llm.WINDOW_USD): the next run carries
-    on, newest points first."""
+    on, newest points first. Kinds in `skip` are left out, of "left" too."""
     budget = REVIEW_BUDGET if budget is None else budget
     stats = {"reviewed": 0, "failed": 0, "left": 0}
     if llm.ENGINE != "claude" or llm.claude_bin() is None:
@@ -222,9 +226,9 @@ def review_points(conn: sqlite3.Connection, budget: int | None = None) -> dict:
     llm.prune()
     if llm.over_budget():
         stats["stopped"] = f"Claude allowance spent (${llm.spent():.2f} in {llm.WINDOW_HOURS} h)"
-        stats["left"] = len(_due(conn, 1_000_000))
+        stats["left"] = len(_due(conn, 1_000_000, skip))
         return stats
-    due = _due(conn, budget)
+    due = _due(conn, budget, skip)
     roster = _Roster(conn)
     jobs = []
     for p in due:
@@ -265,7 +269,7 @@ def review_points(conn: sqlite3.Connection, budget: int | None = None) -> dict:
             if streak >= llm.MAX_FAILURES:
                 print("review: Claude keeps failing; the rest waits for the next run")
                 break
-    stats["left"] = len(_due(conn, 1_000_000))
+    stats["left"] = len(_due(conn, 1_000_000, skip))
     stats["claude_usd_5h"] = round(llm.spent(), 2)
     stats["agreement"] = store_agreement(conn)
     return stats

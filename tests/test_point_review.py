@@ -88,6 +88,16 @@ def test_curator_answers_first_then_recent_then_the_backlog(conn):
     assert [p["id"] for p in point_review._due(conn, 10)] == [3, 2, 1]
 
 
+def test_a_skipped_kind_is_not_asked_about(conn, monkeypatch):
+    _point(conn, 1, "tentang", 1, {"quote_id": 10, "figure_id": "prabowo", "name": "Prabowo", "quote": "Kami siap."})
+    _point(conn, 2, "lini", 1, {"earlier_id": 2, "later_id": 1})
+    _sonnet(monkeypatch, {**SAID_OSO, "figure_id": None})
+    out = point_review.review_points(conn, 10, ["lini"])
+    assert out["reviewed"] == 1 and out["left"] == 0
+    assert [r[0] for r in conn.execute("SELECT point_id FROM point_reviews")] == [1]
+    assert [p["id"] for p in point_review._due(conn, 10)] == [2]
+
+
 def test_agreement_is_measured_on_what_the_curator_ruled(conn, monkeypatch):
     _point(conn, 1, "pembicara", 1, {"speaker": "OSO", "quote_ids": [10], "figure_id": None}, "koreksi", "curator")
     conn.execute("UPDATE event_quotes SET figure_id = 'oso', assigned_by = 'curator' WHERE id = 10")
