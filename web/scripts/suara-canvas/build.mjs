@@ -5,7 +5,7 @@
  */
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -53,17 +53,30 @@ for (const i of data.items) if (events[i.event]) wanted.add(`/images/peristiwa/$
 for (const p of [...wanted]) if (p.endsWith("-avatar.webp")) wanted.add(p.replace("-avatar", ""));
 writeFileSync(join(process.argv[2], "pictures.txt"), [...wanted].join("\n"));
 const pictures = JSON.parse(execFileSync(process.env.PYTHON ?? "python3", [join(HERE, "shrink.py"), join(WEB, "public"), join(process.argv[2], "pictures.txt")], { maxBuffer: 1 << 28 }));
-const js = (x) => JSON.stringify(x).replace(/</g, "\\u003c").replace(/\u2028|\u2029/g, " ");
-writeFileSync(join(dir, "data.js"), `window.__suara=${js(data)};\n`);
-const lots = Object.entries(pictures);
-for (const [n, part] of [lots.slice(0, lots.length / 2), lots.slice(lots.length / 2)].entries())
-  writeFileSync(join(dir, `pictures-${n + 1}.js`), `window.__suara.pictures=Object.assign(window.__suara.pictures||{},${js(Object.fromEntries(part))});\n`);
+const js = (x) => JSON.stringify(x).replace(/[<\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+// The canvas leaves out files over 2 MB, so everything goes in parts under that.
+const parts = ["data", "records"];
+const { catatan: records, ...rest } = data;
+writeFileSync(join(dir, "data.js"), `window.__suara=${js({ ...rest, pictures: {} })};\n`);
+writeFileSync(join(dir, "records.js"), `window.__suara.catatan=${js(records)};\n`);
+const lots = [[]];
+let full = 0;
+for (const [path, b64] of Object.entries(pictures)) {
+  if (full + b64.length > 1_800_000) { lots.push([]); full = 0; }
+  lots[lots.length - 1].push([path, b64]);
+  full += b64.length;
+}
+for (const [n, lot] of lots.entries()) {
+  parts.push(`pictures-${n + 1}`);
+  writeFileSync(join(dir, `pictures-${n + 1}.js`), `Object.assign(window.__suara.pictures,${js(Object.fromEntries(lot))});\n`);
+}
+for (const f of parts) if (statSync(join(dir, `${f}.js`)).size > 2_000_000) throw new Error(`${f}.js is over the canvas's limit`);
 
 // --- the page's code, with the few things a canvas doesn't have stood in for
 const swap = (text, from, to) => { if (!text.includes(from)) throw new Error(`not in the source any more: ${from}`); return text.replace(from, to); };
 await build({
   entryPoints: [join(HERE, "entry.tsx")], outfile: join(dir, "app.js"), bundle: true, format: "iife", globalName: "JejakSuara",
-  jsx: "automatic", target: "es2022", charset: "utf8", tsconfig: join(WEB, "tsconfig.json"), logLevel: "warning",
+  jsx: "automatic", target: "es2022", tsconfig: join(WEB, "tsconfig.json"), logLevel: "warning",
   define: { "window.history": "__history", fetch: "__fetch", "process.env.NODE_ENV": '"production"' }, inject: [join(HERE, "stand-ins.ts")],
   plugins: [{
     name: "canvas", setup(b) {
@@ -92,10 +105,7 @@ const board = (title, w, h) => `<!doctype html>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="suara/base.css">
 <link rel="stylesheet" href="suara/app.css">
-<script src="suara/data.js"></script>
-<script src="suara/pictures-1.js"></script>
-<script src="suara/pictures-2.js"></script>
-<script src="suara/app.js"></script>
+${[...parts, "app"].map((f) => `<script src="suara/${f}.js"></script>`).join("\n")}
 </head>
 <body>
 <x-dc>
@@ -119,4 +129,4 @@ renderVals() { return {}; }
 `;
 writeFileSync(join(out, "Suara.dc.html"), board("Apa kata mereka?", 1440, 900));
 writeFileSync(join(out, "Suara-m.dc.html"), board("Apa kata mereka? — ponsel", 390, 844));
-console.log({ topics: stages.length, cerita: Object.keys(cerita).length, comicQuotes: items.size, records: Object.keys(catatan).length, pictures: lots.length });
+console.log({ topics: stages.length, cerita: Object.keys(cerita).length, comicQuotes: items.size, records: Object.keys(catatan).length, pictures: Object.keys(pictures).length });
