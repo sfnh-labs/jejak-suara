@@ -140,6 +140,9 @@ def main(argv: list[str] | None = None) -> int:
     p_rv = sub.add_parser("review-points", help="Sonnet answers open curation points, applied where switched on and proven")
     p_rv.add_argument("--budget", type=int, default=None,
                       help="most points to ask this run (default JEJAK_REVIEW_BUDGET, 1000)")
+    p_rv.add_argument("--skip", action="append", default=[], metavar="KIND",
+                      choices=("pembicara", "tentang", "terkait", "peristiwa", "lini"),
+                      help="a kind of point not to ask about this run (repeatable)")
     # Curation upkeep: draft what /kurasi left undone, learn from the curator.
     sub.add_parser("kurasi")
     sub.add_parser("organizations")
@@ -272,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
             print("cluster-eval:", cluster_labels.evaluate(conn, args.since, {k: float(v) for k, v in sets.items()}))
         if args.cmd == "review-points":
             from . import point_review
-            print("review-points:", point_review.review_points(conn, args.budget))
+            print("review-points:", point_review.review_points(conn, args.budget, args.skip))
             # Speakers it named: tracked after all, made hidden figures, or
             # (a single name, a name turned down) left for /kandidat.
             print("speakers:", {"resolved": point_review.resolve_names(conn),
