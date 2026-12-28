@@ -9,12 +9,13 @@ import type { Face, Stage } from "@/lib/suaraTypes";
 import Cerita, { type Origin } from "./Cerita";
 import { Paper, PaperFilters } from "./Paper";
 import { radii, useCrowd } from "./useCrowd";
+import Waktu, { monthName } from "./Waktu";
 import css from "./panggung.module.css";
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-const monthName = (m: string) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
 /** Until someone touches it, the stage moves on by itself. */
-const TOUR_MS = 10_000;
+const TOUR_MS = 11_000;
+/** How long words stay up, as in `talk` in the CSS, and the breath before the next. */
+const TALK_MS = 5000, BREATH_MS = 900;
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
@@ -36,7 +37,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
   const [now, setNow] = useState(last);
   const [playing, setPlaying] = useState(false);
   const [leaving, setLeaving] = useState<Face[]>([]);
-  const [talk, setTalk] = useState<{ id: string; text: string } | null>(null);
+  const [talk, setTalk] = useState<{ face: Face; text: string; month: number } | null>(null);
   const [origin, setOrigin] = useState<Origin | null>(null);
   const [target, setTarget] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -103,7 +104,8 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
     measure();
     return () => watch.disconnect();
   }, []);
-  const { cast, spot } = crowd;
+  const { cast, spot, speak } = crowd;
+  useEffect(() => { speak(talk?.face.id ?? null); }, [talk, speak]);
   useEffect(() => {
     if (!size.w) return;
     const full = radii(faces.map((f) => f.count), size.w, size.h);
@@ -119,17 +121,23 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
 
   useEffect(() => {
     if (open.length || playing || dragging) return;
-    let i = Math.floor(Math.random() * 100);
+    let i = Math.floor(Math.random() * 100), hush: ReturnType<typeof setTimeout> | undefined;
     const say = () => {
-      const can = faces.filter((f) => f.says.length && (spot(f.id)?.r ?? 0) > 20);
+      // Nothing said after the line. Held at a month, what was said nearest before it.
+      const can = faces.filter((f) => f.says.some((s) => s.month <= now) && (spot(f.id)?.r ?? 0) > 20);
       if (!can.length) return;
-      const f = can[i++ % can.length];
-      setTalk({ id: f.id, text: f.says[i % f.says.length] });
+      if (now < last) {
+        const latest = (f: Face) => f.says.reduce((m, s) => (s.month <= now ? Math.max(m, s.month) : m), -1);
+        can.sort((a, b) => latest(b) - latest(a)).splice(4);
+      }
+      const f = can[i++ % can.length], said = f.says.filter((s) => s.month <= now);
+      setTalk({ face: f, ...(now < last ? said[said.length - 1] : said[i % said.length]) });
+      if (!calm()) hush = setTimeout(() => setTalk(null), TALK_MS);
     };
     const first = setTimeout(say, 500);
-    const every = calm() ? undefined : setInterval(say, 4200);
-    return () => { clearTimeout(first); clearInterval(every); setTalk(null); };
-  }, [faces, open.length, playing, dragging, spot]);
+    const every = calm() ? undefined : setInterval(say, TALK_MS + BREATH_MS);
+    return () => { clearTimeout(first); clearInterval(every); clearTimeout(hush); setTalk(null); };
+  }, [faces, open.length, playing, dragging, spot, now, last]);
 
   // ----------------------------------------------------- wheel, swipe and keys
 
@@ -191,8 +199,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
     setUrl({ q: found.q }, true);
   };
 
-  const peak = Math.max(...topic.perMonth, 1);
-  const all = [...faces.map((f, i) => ({ f, n: soFar[i], out: false })), ...leaving.map((f) => ({ f, n: 0, out: true }))];
+  const all = [...faces.map((f, i) => ({ f, n: soFar[i], out: false })), ...leaving.filter((l) => !faces.some((f) => f.id === l.id)).map((f) => ({ f, n: 0, out: true }))];
 
   return (
     <div
@@ -229,7 +236,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
       </h1>
 
       <div
-        ref={box} className={css.crowd} data-dragging={dragging || undefined}
+        ref={box} className={css.crowd} data-dragging={dragging || undefined} data-talking={talk ? true : undefined}
         onPointerDown={(e) => { swipe.current = e.target === e.currentTarget ? { x: e.clientX, y: e.clientY } : null; }}
         onPointerUp={(e) => {
           const s = swipe.current;
@@ -241,7 +248,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
       >
         {all.map(({ f, n, out }) => (
           <button
-            key={f.id} ref={crowd.face(f.id)} type="button" className={css.face} data-out={out || undefined}
+            key={f.id} ref={crowd.face(f.id)} type="button" className={css.face} data-out={out || undefined} data-speaking={talk?.face.id === f.id || undefined}
             data-target={target === f.id || undefined} tabIndex={n ? 0 : -1} aria-label={`${f.name}, ${n} ucapan`}
             onPointerDown={(e) => {
               const s = spot(f.id), p = inBox(e);
@@ -274,25 +281,14 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
           </button>
         ))}
         {talk ? (
-          <p key={talk.id + talk.text} ref={crowd.follower(talk.id)} className={css.talk} aria-hidden><span><Paper tail="down" />{talk.text}</span></p>
+          <p key={talk.face.id + talk.text} ref={crowd.follower(talk.face.id)} className={css.talk} aria-hidden>
+            <span><Paper tail="down" /><b>{talk.face.name} <i>{monthName(topic.months[talk.month])}</i></b>{talk.text}</span>
+          </p>
         ) : null}
         <p className={css.hint} aria-live="polite">{notice || (dragging ? (target ? "Lepas untuk menyandingkan" : "Seret ke wajah lain") : "")}</p>
       </div>
 
-      <div className={css.note}>
-        <button type="button" className={css.play} aria-label={playing ? "Jeda" : "Putar"}
-          onClick={() => { if (playing) return setPlaying(false); if (now >= last) setNow(0); setPlaying(true); }}>
-          <svg aria-hidden viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-            {playing ? <path d="M6 4h4v16H6zM14 4h4v16h-4z" /> : <path d="M7 4l14 8-14 8z" />}
-          </svg>
-        </button>
-        <div className={css.wave}>
-          {topic.perMonth.map((n, i) => <span key={i} data-on={i <= now || undefined} style={{ height: `${10 + (n / peak) * 90}%` }} />)}
-          <input type="range" min={0} max={last} value={Math.min(now, last)} aria-label="Sampai bulan" aria-valuetext={monthName(topic.months[Math.min(now, last)])}
-            onChange={(e) => { setPlaying(false); setNow(Number(e.target.value)); }} />
-        </div>
-        <span className={css.month}>{monthName(topic.months[Math.min(now, last)])}</span>
-      </div>
+      <Waktu key={topic.q} stage={topic} now={Math.min(now, last)} talk={talk} onPick={(i) => { setPlaying(false); setNow(i); }} />
 
       <div ref={strip} className={css.strip} data-strip role="group" aria-label="Topik">
         {topics.map((t, i) => (

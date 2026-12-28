@@ -9,7 +9,11 @@
 .tail { position: absolute; left: calc(var(--tail, 60px) - 20px); overflow: visible; }
 .paper[data-tail="down"] .tail { top: calc(100% - 7px); }
 .paper[data-tail="up"] .tail { bottom: calc(100% - 7px); transform: scaleY(-1); }
-.paper[data-tail="left"] .tail { left: -28px; top: 34px; transform: rotate(90deg) scale(1.15); }
+.paper[data-tail="left"] .tail { left: -28px; top: calc(var(--tail-y, 51px) - 17px); transform: rotate(90deg) scale(1.15); }
+/* In the crowd, the side is found as it opens: `data-place`, on the element around. */
+[data-place="below"] .paper[data-tail] .tail { top: auto; bottom: calc(100% - 7px); transform: scaleY(-1); }
+[data-place="right"] .paper[data-tail] .tail { left: -28px; top: calc(var(--tail-y, 51px) - 17px); transform: rotate(90deg); }
+[data-place="left"] .paper[data-tail] .tail { left: auto; right: -28px; top: calc(var(--tail-y, 51px) - 17px); transform: rotate(-90deg); }
 /* Only the ink block is rough: the date stays sharp, as it must be read. */
 .seal {
   position: relative; z-index: 0; display: grid; justify-items: center; align-content: center; min-width: 62px; min-height: 60px; box-sizing: border-box; padding: 6px 10px 8px;

@@ -29,7 +29,8 @@ export interface SuaraResult {
   perFigure: Record<string, SuaraQuote[]>;
 }
 
-export interface Face { id: string; name: string; role: string; avatar: string | null; count: number; perMonth: number[]; says: string[] }
+/** `says`: short quotes for passing by, each with its place in the stage's `months`. */
+export interface Face { id: string; name: string; role: string; avatar: string | null; count: number; perMonth: number[]; says: { text: string; month: number }[] }
 
 export interface Stage {
   q: string;

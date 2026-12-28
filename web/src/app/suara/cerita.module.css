@@ -32,11 +32,11 @@
 
 .stage { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; max-height: 72%; overflow-y: auto; box-sizing: border-box; padding: 42px clamp(16px, 4vw, 56px) 14px; }
 .date { position: absolute; right: 18px; top: -42px; }
-.bubble { --tail: 62px; position: relative; z-index: 0; width: fit-content; min-width: 190px; max-width: 900px; box-sizing: border-box; margin: 0 8px 8px 0; padding: 30px 34px 28px; color: var(--color-ink); font-weight: 750; line-height: 1.24; letter-spacing: -0.015em; overflow-wrap: anywhere; transform-origin: 60px 0; animation: pop 0.45s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.bubble { --tail: 62px; position: relative; z-index: 0; width: fit-content; min-width: 190px; max-width: 680px; box-sizing: border-box; margin: 0 8px 8px 0; padding: 30px 34px 28px; color: var(--color-ink); font-weight: 750; line-height: 1.24; letter-spacing: -0.015em; overflow-wrap: anywhere; transform-origin: 60px 0; animation: pop 0.45s cubic-bezier(0.3, 1.5, 0.5, 1); }
 .word { opacity: 0; animation: word 0.25s forwards; }
-.bubble[data-size="l"] { font-size: clamp(24px, 3vw, 44px); }
-.bubble[data-size="m"] { font-size: clamp(19px, 2.2vw, 31px); }
-.bubble[data-size="s"] { font-size: clamp(16px, 1.5vw, 21px); }
+.bubble[data-size="l"] { font-size: clamp(20px, 2.1vw, 32px); }
+.bubble[data-size="m"] { font-size: clamp(17px, 1.7vw, 25px); }
+.bubble[data-size="s"] { font-size: clamp(15px, 1.25vw, 19px); }
 @keyframes pop { from { transform: scale(0.6); opacity: 0; } }
 @keyframes word { to { opacity: 1; } }
 .links { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 0; font-size: 15px; font-weight: 700; }
@@ -44,9 +44,9 @@
 .links a:hover, .links button:hover, .pair:hover { background: #ffffff52; }
 .art { margin: 10px 0 0; font-size: 12px; opacity: 0.75; }
 .panels[data-two] .bubble { min-width: 0; padding: 26px 20px 20px; }
-.panels[data-two] .bubble[data-size="l"] { font-size: clamp(17px, 2vw, 30px); }
-.panels[data-two] .bubble[data-size="m"] { font-size: clamp(15px, 1.55vw, 23px); }
-.panels[data-two] .bubble[data-size="s"] { font-size: clamp(13px, 1.1vw, 17px); }
+.panels[data-two] .bubble[data-size="l"] { font-size: clamp(15px, 1.55vw, 23px); }
+.panels[data-two] .bubble[data-size="m"] { font-size: clamp(14px, 1.3vw, 19px); }
+.panels[data-two] .bubble[data-size="s"] { font-size: clamp(13px, 1vw, 15px); }
 .panels[data-two] .stage { padding-inline: clamp(10px, 2vw, 32px); }
 
 .tray { position: absolute; z-index: 4; right: 74px; top: 28px; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; max-width: calc(100% - 90px); }

@@ -1,0 +1,23 @@
+.time { position: relative; z-index: 1; width: min(860px, 100% - 40px); margin: 0 auto; padding: 46px 0 32px; cursor: ew-resize; touch-action: none; }
+.wave { position: relative; height: 46px; display: flex; }
+.bar { flex: 1; min-width: 0; display: grid; place-items: center; }
+.bar i { width: min(62%, 14px); border-radius: 99px; background: #ffffff47; transition: background 0.2s; }
+.bar[data-on] i { background: #f7ecd2; }
+.bar[data-now] i { background: var(--color-gold); }
+.wave input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.wave:has(input:focus-visible) { outline: 3px solid var(--color-gold); outline-offset: 6px; border-radius: 8px; }
+
+/* The line runs from its tag, through the wave, to a grip below. */
+.line { position: absolute; left: var(--at); top: -12px; bottom: -12px; width: 3px; margin-left: -1.5px; border-radius: 3px; background: #c9351f; box-shadow: 0 0 0 1.5px #16130f; transition: left 0.14s linear; }
+.line::after { content: ""; position: absolute; left: 50%; bottom: -7px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #c9351f; box-shadow: 0 0 0 2px #f7ecd2, 0 0 0 3.5px #16130f; transition: scale 0.2s; }
+.time:hover .line::after { scale: 1.35; }
+.tag { position: absolute; left: clamp(68px, var(--at), 100% - 68px); bottom: calc(100% + 10px); display: flex; justify-content: center; gap: 7px; align-items: baseline; box-sizing: border-box; width: 150px; padding: 5px 8px 6px; margin-left: -75px; border-radius: 5px; background: #f7ecd2; color: var(--color-ink); box-shadow: 0 0 0 2px var(--color-ink), 3px 4px 0 1px var(--color-ink); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; transition: left 0.14s linear; }
+.tag b { font-size: 15px; font-weight: 900; }
+.year { position: absolute; left: var(--at); top: calc(100% + 13px); transform: translateX(-50%); font-size: 12px; font-weight: 800; color: #ffffffb0; }
+.year::before { content: ""; position: absolute; left: 50%; bottom: 100%; width: 1px; height: 8px; background: #ffffff80; }
+
+.pin { position: absolute; z-index: 1; left: var(--at); top: calc(100% + 3px); width: 28px; height: 28px; margin-left: -14px; animation: land 0.4s cubic-bezier(0.3, 1.7, 0.5, 1); }
+.pin::before { content: ""; position: absolute; left: 50%; bottom: calc(100% - 2px); width: 2px; height: 26px; margin-left: -1px; background: var(--color-gold); }
+.pin img, .pin b { position: absolute; inset: 0; box-sizing: border-box; display: grid; place-items: center; width: 100%; height: 100%; border: 2px solid var(--color-gold); border-radius: 50%; object-fit: cover; background: #8b2e1f; font-size: 10px; }
+@keyframes land { from { transform: translateY(16px) scale(0.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .line, .tag { transition: none; } .pin { animation: none; } }

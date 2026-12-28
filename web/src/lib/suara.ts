@@ -214,6 +214,11 @@ function topicImage(phrases: string[]): string | null {
   return id ? peristiwaImage(id) : null;
 }
 
+/** At most `n` of a list, evenly along it, the last one always in. */
+function spread<T>(list: T[], n: number): T[] {
+  return list.length <= n ? list : Array.from({ length: n }, (_, i) => list[Math.round((i * (list.length - 1)) / (n - 1))]);
+}
+
 function byFigure(hits: Item[]): Item[][] {
   const m = new Map<string, Item[]>();
   for (const h of hits) m.set(h.figure, [...(m.get(h.figure) ?? []), h]);
@@ -251,7 +256,7 @@ export async function stage(q: string): Promise<Stage> {
     q: clean(q), label, image: topicImage(phrases), total: hits.length, months, perMonth: perMonth(hits), others: Math.max(0, people.length - FACES),
     faces: people.slice(0, FACES).map((p) => ({
       id: p[0].figure, name: p[0].name, role: p[0].role, avatar: p[0].avatar, count: p.length, perMonth: perMonth(p),
-      says: p.filter((i) => i.quote.length <= PASSING).slice(-3).map((i) => i.quote),
+      says: spread(p.filter((i) => i.quote.length <= PASSING), 8).map((i) => ({ text: i.quote, month: at.get(i.month)! })),
     })),
   };
 }

@@ -4,6 +4,28 @@ interface Body { x: number; y: number; vx: number; vy: number; r: number; vr: nu
 export interface Spot { x: number; y: number; r: number }
 
 const GAP = 15;
+/** From a speaker's rim to the sheet of their words: the length of its tail. */
+const REACH = 25;
+/** No speaker is smaller than this while they speak. */
+const reach = (w: number) => (w < 600 ? 42 : 58);
+
+type Side = "above" | "below" | "left" | "right";
+const within = (v: number, most: number) => Math.min(most - 6, Math.max(6, v));
+
+/** The side of a face where its words stay inside the box and cover the least of the others. */
+function place(id: string, b: Body, all: [string, Body][], { tw, th, w, h }: { tw: number; th: number; w: number; h: number }, least: number): Side {
+  const r = Math.max(b.target, least) + REACH;
+  const spots: [Side, number, number][] = [
+    ["above", within(b.x - tw / 2, w - tw), b.y - r - th], ["right", b.x + r, within(b.y - th / 2, h - th)],
+    ["left", b.x - r - tw, within(b.y - th / 2, h - th)], ["below", within(b.x - tw / 2, w - tw), b.y + r],
+  ];
+  const cost = ([, x, y]: [Side, number, number]) => {
+    const outside = Math.max(0, -x) + Math.max(0, x + tw - w) + Math.max(0, -y) + Math.max(0, y + th - h);
+    return all.reduce((sum, [other, o]) => (other === id || o.leaving ? sum
+      : sum + Math.max(0, Math.min(x + tw, o.x + o.r) - Math.max(x, o.x - o.r)) * Math.max(0, Math.min(y + th, o.y + o.r) - Math.max(y, o.y - o.r))), outside * 5000);
+  };
+  return spots.reduce((best, s) => (cost(s) < cost(best) ? s : best))[0];
+}
 
 /** Radii whose areas follow the values and together fill a part of the box; none under `min`. */
 export function radii(values: number[], w: number, h: number): number[] {
@@ -27,6 +49,7 @@ export function useCrowd(box: React.RefObject<HTMLElement | null>, paused: boole
   const els = useRef(new Map<string, HTMLElement>());
   const followers = useRef(new Map<string, HTMLElement>());
   const held = useRef<string | null>(null);
+  const speaker = useRef<string | null>(null);
   const gone = useRef(onGone);
   useEffect(() => { gone.current = onGone; });
 
@@ -61,7 +84,8 @@ export function useCrowd(box: React.RefObject<HTMLElement | null>, paused: boole
       const all = [...bodies.current];
       for (const [id, b] of all) {
         // Sizes spring to their target, a little past it and back.
-        b.vr = (b.vr + ((b.leaving ? 0 : b.target) - b.r) * 0.05 * f) * 0.78 ** f;
+        const want = b.leaving ? 0 : id === speaker.current ? Math.max(b.target, reach(w)) : b.target;
+        b.vr = (b.vr + (want - b.r) * 0.05 * f) * 0.78 ** f;
         b.r = Math.max(0, b.r + b.vr * f);
         if (id === held.current) continue;
         if (b.leaving) b.vx += b.leaving * 0.9 * f;
@@ -101,11 +125,19 @@ export function useCrowd(box: React.RefObject<HTMLElement | null>, paused: boole
         }
         const talk = followers.current.get(id);
         if (talk) {
-          const tw = talk.offsetWidth, th = talk.offsetHeight, above = b.y - b.r - th - 28 > -40;
-          const x = Math.min(w - tw - 6, Math.max(6, b.x - tw / 2));
-          talk.style.transform = `translate(${x.toFixed(1)}px, ${(above ? b.y - b.r - th - 28 : b.y + b.r + 34).toFixed(1)}px)`;
-          talk.dataset.below = above ? "" : "1";
-          talk.style.setProperty("--tail", `${Math.min(tw - 34, Math.max(34, b.x - x)).toFixed(0)}px`);
+          const tw = talk.offsetWidth, th = talk.offsetHeight;
+          // It keeps the side it opened on, or it would jump about as they drift.
+          const side = (talk.dataset.place ||= place(id, b, all, { tw, th, w, h }, reach(w))) as Side;
+          const flat = side === "left" || side === "right";
+          const x = side === "left" ? b.x - b.r - REACH - tw : side === "right" ? b.x + b.r + REACH : within(b.x - tw / 2, w - tw);
+          const y = side === "above" ? b.y - b.r - REACH - th : side === "below" ? b.y + b.r + REACH : within(b.y - th / 2, h - th);
+          // Where the words would leave the box, the speaker moves over for them.
+          b.x += (Math.max(0, 6 - x) - Math.max(0, x + tw + 6 - w)) * 0.1 * f;
+          b.y += (Math.max(0, 6 - y) - Math.max(0, y + th + 6 - h)) * 0.1 * f;
+          talk.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+          // The tail's tip hangs 19px off its middle; this puts the tip at the face's own middle.
+          const tail = flat ? Math.min(th - 28, Math.max(28, b.y - y + (side === "right" ? 19 : -19))) : Math.min(tw - 34, Math.max(34, b.x - x + 19));
+          talk.style.setProperty(flat ? "--tail-y" : "--tail", `${tail.toFixed(0)}px`);
         }
       }
     };
@@ -121,6 +153,8 @@ export function useCrowd(box: React.RefObject<HTMLElement | null>, paused: boole
     face: useCallback((id: string) => bind(els, id), [bind]),
     follower: useCallback((id: string) => bind(followers, id), [bind]),
     spot: useCallback((id: string): Spot | null => { const b = bodies.current.get(id); return b ? { x: b.x, y: b.y, r: b.r } : null; }, []),
+    /** Whoever speaks comes forward: large enough to be seen, however little they say. */
+    speak: useCallback((id: string | null) => { speaker.current = id; }, []),
     hold: useCallback((id: string | null) => { held.current = id; }, []),
     /** Put a held face at a point of the box, remembering how fast it moves. */
     drag: useCallback((id: string, x: number, y: number) => {
