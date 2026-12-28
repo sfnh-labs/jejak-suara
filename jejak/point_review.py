@@ -681,20 +681,22 @@ def clean_name(name: str) -> str:
     return " ".join(words)
 
 
-def _same_person(a: str, b: str) -> bool:
+def _same_person(a: str, b: str, like=None) -> bool:
     """"Benny K Harman" and "Benny Kabur Harman", "Deddy Sitorus" and "Deddy
     Yevri Sitorus", "M Iftitah Sulaiman Suryanagara" and "Iftitah
     Suryanagara": the same first and last name (a leading Muhammad or Al
     aside, one letter of spelling allowed), and every word in between the
-    same, its initial, or left out of the shorter one."""
+    same, its initial, or left out of the shorter one. `like` compares two
+    words; _word_like unless given."""
+    like = like or _word_like
     x, y = _name_words(a), _name_words(b)
-    if min(len(x), len(y)) < 2 or not _word_like(x[0], y[0]) or not _word_like(x[-1], y[-1]):
+    if min(len(x), len(y)) < 2 or not like(x[0], y[0]) or not like(x[-1], y[-1]):
         return False
     if len(x) != len(y):
         short, long_ = sorted((x[1:-1], y[1:-1]), key=len)
         rest = iter(long_)
-        return all(any(_word_like(w, v) for v in rest) for w in short)  # in order
-    return all(_word_like(p, q) or (len(p) == 1 and q.startswith(p)) or (len(q) == 1 and p.startswith(q))
+        return all(any(like(w, v) for v in rest) for w in short)  # in order
+    return all(like(p, q) or (len(p) == 1 and q.startswith(p)) or (len(q) == 1 and p.startswith(q))
                for p, q in zip(x, y))
 
 
@@ -722,6 +724,102 @@ def _word_like(p: str, q: str) -> bool:
     return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
 
 
+# Spellings Indonesian names swap freely: Rizky/Riski, Bachtiar/Baktiar,
+# Syaiful/Saiful, Joesoef/Jusuf, Djoko/Joko.
+_SPELLINGS = (("oe", "u"), ("dj", "j"), ("sy", "s"), ("kh", "k"), ("ch", "k"), ("x", "ks"),
+              ("z", "s"), ("v", "f"), ("y", "i"))
+
+
+def _spelling(word: str) -> str:
+    """A word of a name with its spelling evened out: "Donny", "Dony" and
+    "Doni" are all "doni"."""
+    w = re.sub(r"[^a-z]", "", word.lower())
+    for a, b in _SPELLINGS:
+        w = w.replace(a, b)
+    return re.sub(r"(.)\1+", r"\1", w)
+
+
+def _word_near(p: str, q: str) -> bool:
+    """Looser than _word_like, for use only beside _same_role: the same word
+    spelled another way, or one letter apart from four letters up (Hari,
+    Heri) when the first letter agrees (not Rudi, Budi)."""
+    if _word_like(p, q):
+        return True
+    a, b = _spelling(p), _spelling(q)
+    if a == b:
+        return bool(a)
+    if a[:1] != b[:1] or min(len(a), len(b)) < 4:
+        return False
+    return _word_like(a + "_", b + "_")  # _word_like asks for five letters
+
+
+def _near_name(a: str, b: str) -> bool:
+    """"Donny Oskaria" and "Dony Oskaria", "Al Muzzammil Yusuf" and
+    "Almuzzammil Yusuf". Different people can be this alike (Heri Purwanto,
+    Hari Purwanto), so it says nothing without _same_role."""
+    return _same_person(a, b, _word_near) or (
+        min(len(a.split()), len(b.split())) >= 2 and _spelling(a) == _spelling(b) != "")
+
+
+# Words of a role that say what kind of post it is, but not which one.
+_ROLE_GENERIC = {
+    "kepala", "ketua", "wakilketua", "wakilkepala", "anggota", "wakil", "direktur", "utama", "umum",
+    "eksekutif", "sekretaris", "jenderal", "menteri", "wakilmenteri", "presiden", "wakilpresiden",
+    "gubernur", "wakilgubernur", "bupati", "wakilbupati", "wali", "wakilwali", "kota", "kabupaten",
+    "provinsi", "daerah", "desa", "camat", "lurah", "kapolri", "kapolda", "kapolres", "kapolsek",
+    "juru", "bicara", "humas", "kabid", "kasi", "kasie", "kasat", "kanit", "bidang", "bagian", "seksi",
+    "dinas", "badan", "kementerian", "lembaga", "kantor", "partai", "dpp", "dpd", "dpw", "dpc", "dpr",
+    "dprd", "mpr", "ri", "republik", "indonesia", "negara", "komisi", "fraksi", "tni", "polri", "polda",
+    "polres", "polsek", "hakim", "jaksa", "pengacara", "keluarga", "chief", "officer", "operating",
+    "executive", "ceo", "coo", "manager", "manajer", "rektor", "guru", "besar", "universitas",
+}
+# Roles many people hold at once: sharing one says little about who it is.
+_ROLE_SHARED = {
+    "warga", "korban", "saksi", "keluarga", "siswa", "mahasiswa", "pengamat", "analis", "peneliti",
+    "dosen", "guru", "kader", "politikus", "politisi", "aktivis", "pakar", "ahli", "pengusaha",
+    "pedagang", "relawan", "atlet", "artis", "aktor", "penyanyi", "tersangka", "terdakwa", "staf",
+}
+
+
+# Posts the press shortens, written out so the two forms compare.
+_ROLE_SHORT = {
+    "kasie": "kasi", "seskab": "sekretaris kabinet", "sekjen": "sekretaris jenderal",
+    "dirut": "direktur utama", "jubir": "juru bicara", "menhan": "menteri pertahanan",
+    "menlu": "menteri luar negeri", "mendagri": "menteri dalam negeri", "menkeu": "menteri keuangan",
+    "mentan": "menteri pertanian", "menkes": "menteri kesehatan", "menag": "menteri agama",
+}
+
+
+def _role_posts(role: str) -> list[list[str]]:
+    """The posts a role names, each as its words: "Kepala BP BUMN sekaligus
+    COO Danantara" is two. Ranks are left out, and a deputy's post is not
+    the post ("wakilketua")."""
+    r = re.sub(r"\b(?:kuasa hukum|penasihat hukum|advokat)\b", "pengacara", role.lower())
+    r = re.sub(r"\w+", lambda m: _ROLE_SHORT.get(m[0], m[0]), r)
+    r = re.sub(r"\bwakil\s+(?=\w)", "wakil", r)
+    posts = []
+    for part in re.split(r"\b(?:sekaligus|merangkap|dan|serta)\b|[,;/]", r):
+        words = [w for w in re.findall(r"\w+", part) if w not in _NAME_TITLES]
+        if words and words[0] in ("mantan", "eks"):
+            continue  # another may hold it now
+        if len(words) >= 2:
+            posts.append(words)
+    return posts
+
+
+def _same_role(a: str | None, b: str | None) -> bool:
+    """One of a's posts is one of b's, written shorter or longer: "Presiden
+    PKS", "Presiden Partai Keadilan Sejahtera (PKS)". It has to name which
+    post it is ("Ketua" or "Anggota DPR RI" fits too many people)."""
+    for x in _role_posts(a or ""):
+        for y in _role_posts(b or ""):
+            short, long_ = sorted((x, y), key=lambda ws: len(set(ws)))
+            if (set(short) <= set(long_) and short[0] not in _ROLE_SHARED
+                    and not set(short) <= _ROLE_GENERIC):
+                return True
+    return False
+
+
 def _speaker_is(conn, point_id: int, figure_id: str, note: str) -> None:
     conn.execute(
         "UPDATE point_reviews SET answer = 'ya', figure_id = ?, "
@@ -737,14 +835,15 @@ def create_speakers(conn: sqlite3.Connection) -> dict[str, int]:
 
     The name is taken without rank or title, and joins a figure it already is:
     a tracked one written longer or shorter, or a hidden one with initials for
-    a middle name. A single word names no one; a name the curator turned down,
+    a middle name, or one spelled nearly the same who holds the same post
+    (Donny Oskaria, Dony Oskaria). A single word names no one; a name the curator turned down,
     or an address a retired figure holds, stays out. Those go to /kandidat as
     before (feed_candidates)."""
     from .mentions import _add_alias, slugify
     find = _tracked(conn)
-    # Every active figure by name, for _same_person; only hidden ones (made
-    # by Sonnet) learn a new spelling as an alias.
-    known = [(r[0], r[1]) for r in conn.execute("SELECT id, name FROM figures WHERE active = 1")]
+    # Every active figure by name and role, for _same_person and _near_name;
+    # only hidden ones (made by Sonnet) learn a new spelling as an alias.
+    known = [tuple(r) for r in conn.execute("SELECT id, name, role FROM figures WHERE active = 1")]
     made = {r[0] for r in conn.execute(
         "SELECT id FROM figures WHERE origin = 'sonnet' AND active = 1")}
     stats = {"created": 0, "joined": 0}
@@ -754,7 +853,11 @@ def create_speakers(conn: sqlite3.Connection) -> dict[str, int]:
         name = clean_name(raw)
         if len(name.split()) < 2:
             continue
-        fig = find(name) or next((fid for fid, n in known if _same_person(n, name)), None)
+        fig = find(name) or next((fid for fid, n, _ in known if _same_person(n, name)), None)
+        if fig is None:
+            near = [fid for fid, n, role in known
+                    if _near_name(n, name) and _same_role(role, r["role"])]
+            fig = near[0] if len(near) == 1 else None  # two fit: not ours to pick
         if fig is not None:
             # A hidden figure learns the spelling; a tracked one is left as
             # the curator has it.
@@ -778,7 +881,7 @@ def create_speakers(conn: sqlite3.Connection) -> dict[str, int]:
             """INSERT INTO figure_candidates (slug, name, status, promoted_at) VALUES (?, ?, 'tracked', ?)
                ON CONFLICT (slug) DO UPDATE SET status = 'tracked', promoted_at = excluded.promoted_at""",
             (slug, name, now))
-        known.append((slug, name))
+        known.append((slug, name, r["role"]))
         made.add(slug)
         _speaker_is(conn, r["point_id"], slug, f"(Dibuat sebagai tokoh tersembunyi: {name}.)")
         stats["created"] += 1
