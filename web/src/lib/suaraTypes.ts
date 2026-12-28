@@ -73,3 +73,9 @@ export interface Story {
   phrases: string[];
   quotes: SuaraQuote[];
 }
+
+/** One speaking panel. `face`: centre x, y and size of the face, as shares of the portrait. */
+export interface Turn extends SuaraQuote { event: number; portrait: string | null; face: [number, number, number] | null }
+
+/** A page of the comic: words said near each other in time, and maybe the news they were about. */
+export interface ComicPage { turns: Turn[]; scene: { image: string; title: string | null; before: number } | null }

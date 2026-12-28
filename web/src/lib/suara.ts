@@ -6,13 +6,15 @@
  * process's memory and is rebuilt when it is older than REFRESH_MS.
  */
 import type { DatabaseSync } from "node:sqlite";
+import { dice } from "@/lib/dice";
 import { groupOf, type GroupId } from "@/lib/groups";
 import { lquery, lqueryOne } from "@/lib/localDb";
 import { PERISTIWA_IMAGES, peristiwaImage } from "@/lib/peristiwa-images";
 import { figureImage } from "@/lib/tokoh-images";
 import { withoutTitleRepeats } from "@/components/SummaryList";
 import { MIN_FIGURE_SAMPLE, toDisplayScore } from "@/lib/design";
-import type { Detail, Reaction, Stage, Story, SuaraQuote, SuaraResult, SuaraSpeaker } from "@/lib/suaraTypes";
+import FACE_AT from "@/lib/tokoh-faces.json";
+import type { ComicPage, Detail, Reaction, Stage, Story, SuaraQuote, SuaraResult, SuaraSpeaker } from "@/lib/suaraTypes";
 
 const REFRESH_MS = 30 * 60_000;
 export const PAGE = 20;
@@ -56,6 +58,7 @@ const FACES = 16;
 const PASSING = 120;
 /** Quotes in one person's story, and the length that reads at a glance. */
 const SCENES = 10, SHORT = 150, LONGER = 260;
+const COMIC_PAGES = 8;
 
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -285,6 +288,72 @@ export async function story(q: string, figure: string): Promise<Story | null> {
   const quotes = spread(from, SCENES, (i) => i.outlets.length + (i.judged ? 0.5 : 0));
   const { name, role, avatar } = all[0];
   return { id: figure, name, role, avatar, portrait: figureImage(figure, "portrait"), total: all.length, phrases, quotes };
+}
+
+const wordsOf = (s: string) => new Set(s.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+/** The same thing said twice, give or take a few words. */
+function alike(a: string, b: string): boolean {
+  const x = wordsOf(a), y = wordsOf(b);
+  return [...x].filter((w) => y.has(w)).length > Math.min(x.size, y.size) * 0.6;
+}
+
+/** An event's own picture, unless it was renamed since: the file keeps the title it was drawn for. */
+function sceneOf(i: Item): string | null {
+  const drawn = wordsOf((PERISTIWA_IMAGES[i.event] ?? "").replace(/\.\w+$/, ""));
+  return [...wordsOf(i.title)].some((w) => drawn.has(w)) ? peristiwaImage(i.event) : null;
+}
+
+/**
+ * A topic as a comic, oldest page first. Each page is one stretch of time, and
+ * its panels are words said as near each other as chance finds, by different
+ * people where there are any: the same news best of all. They still weren't
+ * answering each other, which the page must say.
+ */
+export async function comic(q: string, figures: string[], seed: number, most: number): Promise<ComicPage[]> {
+  const phrases = phrasesOf(q);
+  const hits = (phrases.length ? await hitsFor(phrases) : []).filter((i) => !figures.length || figures.includes(i.figure));
+  const upTo = (n: number) => hits.filter((i) => i.quote.length <= n);
+  // Everyone asked for should be in it, so longer words are let in for those with no short ones.
+  const has = (l: Item[]) => l.length > 1 && figures.every((f) => l.some((i) => i.figure === f) || !hits.some((i) => i.figure === f));
+  const pool = [upTo(PASSING), upTo(SHORT), upTo(LONGER)].find(has) ?? upTo(LONGER);
+  if (!pool.length) return [];
+  const roll = dice(seed), day = (i: Item) => new Date(i.date).getTime() / 86_400_000;
+  const count = Math.min(most < 3 ? COMIC_PAGES * 1.5 : COMIC_PAGES, Math.max(1, Math.floor(pool.length / Math.max(3, most))));
+  return Array.from({ length: count }, (_, k) => {
+    const stretch = pool.slice(Math.floor((k * pool.length) / count), Math.floor(((k + 1) * pool.length) / count));
+    const panels = Math.min(most, 3 + Math.floor(roll() * Math.max(1, most - 2)));
+    let best: Item[] = [], least = Infinity;
+    for (let t = 0; t < 24; t++) {
+      const from = stretch[Math.floor(roll() * stretch.length)];
+      const near = [...stretch].sort((a, b) => Math.abs(day(a) - day(from)) - Math.abs(day(b) - day(from)) || Number(b === from) - Number(a === from));
+      const picked: Item[] = [];
+      // One each, and more only where that leaves the page too empty.
+      const enough = (round: number) => picked.length >= (round === 1 || figures.length ? panels : Math.min(3, panels));
+      for (let round = 1; !enough(round) && round <= panels; round++) {
+        for (const i of near) {
+          if (enough(round)) break;
+          if (!picked.some((p) => p.figure === i.figure && alike(p.quote, i.quote)) && picked.filter((p) => p.figure === i.figure).length < round) picked.push(i);
+        }
+      }
+      const days = picked.map(day), events = new Set(picked.map((i) => i.event)).size;
+      const people = new Set(picked.map((i) => i.figure)).size;
+      const cost = (picked.length - people) * 1.5 + (Math.max(...days) - Math.min(...days)) / 30 - (picked.length - events) * 1.5 + roll()
+        - picked.filter((i) => figureImage(i.figure, "portrait")).length * 0.4 - Number(picked.some(sceneOf)) - Number(picked.some((i) => i.judged)) * 0.5;
+      if (cost < least) { least = cost; best = picked; }
+    }
+    // The first page opens on the topic itself, others on their news where it has a picture.
+    const opening = k === 0 ? topicImage(phrases) : null;
+    const pictured = opening ? null : best.find(sceneOf);
+    if ((opening || pictured) && best.length >= most) best = best.filter((i) => i === pictured || i !== best[best.length - 1]).slice(0, most - 1);
+    best.sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+    return {
+      turns: best.map(({ group: _group, ...i }) => ({
+        ...i, portrait: figureImage(i.figure, "portrait"), face: ((FACE_AT as Record<string, number[]>)[i.figure] as [number, number, number]) ?? null,
+      })),
+      scene: opening ? { image: opening, title: null, before: 0 }
+        : pictured ? { image: sceneOf(pictured)!, title: pictured.title, before: best.findIndex((i) => i.event === pictured.event) } : null,
+    };
+  });
 }
 
 /** A quote with its news: what happened, how the public reacted, and who reported it. */

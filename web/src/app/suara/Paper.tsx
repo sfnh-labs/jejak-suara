@@ -5,13 +5,15 @@ import css from "./paper.module.css";
  * block shadow, behind the text of a positioned parent. The filter roughens
  * the sheet alone, never the words.
  */
-export function Paper({ tail }: { tail: "up" | "down" | "left" }) {
+export function Paper({ tail }: { tail?: "up" | "down" | "left" }) {
   return (
     <span aria-hidden className={css.paper} data-tail={tail}>
-      <svg className={css.tail} viewBox="0 0 40 34" width="40" height="34">
-        <path d="M5 0C9 12 8 23 1 32C17 28 30 16 35 0" fill="var(--sheet)" />
-        <path d="M5 1C9 12 8 23 1 32C17 28 30 16 35 1" fill="none" stroke="var(--color-ink)" strokeWidth="3" strokeLinejoin="round" />
-      </svg>
+      {tail ? (
+        <svg className={css.tail} viewBox="0 0 40 34" width="40" height="34">
+          <path d="M5 0C9 12 8 23 1 32C17 28 30 16 35 0" fill="var(--sheet)" />
+          <path d="M5 1C9 12 8 23 1 32C17 28 30 16 35 1" fill="none" stroke="var(--color-ink)" strokeWidth="3" strokeLinejoin="round" />
+        </svg>
+      ) : null}
     </span>
   );
 }

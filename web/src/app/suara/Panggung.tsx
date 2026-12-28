@@ -7,7 +7,9 @@ import { LogoMark } from "@/components/LogoMark";
 import { firstName, initials } from "@/lib/design";
 import type { Face, Stage } from "@/lib/suaraTypes";
 import Catatan from "./Catatan";
-import Cerita, { type Origin } from "./Cerita";
+import Cerita from "./Cerita";
+import Komik from "./Komik";
+import type { Origin } from "./Layar";
 import { Paper, PaperFilters } from "./Paper";
 import { radii, useCrowd } from "./useCrowd";
 import Waktu, { monthName } from "./Waktu";
@@ -27,6 +29,10 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
   const params = useSearchParams();
   const [topics, setTopics] = useState(initial);
   const q = params.get("q"), tokoh = params.get("tokoh"), detail = Number(params.get("ucapan")) || null;
+  const open = useMemo(() => (tokoh ?? "").split(",").filter(Boolean).slice(0, 4), [tokoh]);
+  // The comic's seed, so a link opens on the same pages.
+  const comic = Number(params.get("komik")) || (open.length > 1 ? 1 : null);
+  const away = open.length > 0 || comic !== null || detail !== null;
   const asked = topics.findIndex((t) => t.q.toLowerCase() === q?.toLowerCase());
   const [tour, setTour] = useState(0);
   const [touring, setTouring] = useState(asked < 0);
@@ -49,8 +55,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
-  const open = useMemo(() => (tokoh ?? "").split(",").filter(Boolean).slice(0, 2), [tokoh]);
-  const crowd = useCrowd(box, open.length > 0 || detail !== null, useCallback((id: string) => setLeaving((l) => l.filter((f) => f.id !== id)), []));
+  const crowd = useCrowd(box, away, useCallback((id: string) => setLeaving((l) => l.filter((f) => f.id !== id)), []));
 
   const phone = size.w > 0 && size.w < 600;
   const faces = useMemo(() => topic.faces.slice(0, phone ? 11 : undefined), [topic, phone]);
@@ -58,7 +63,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
 
   // ------------------------------------------------------------- moving about
 
-  const setUrl = useCallback((next: { q: string; tokoh?: string; ucapan?: string }, push: boolean) => {
+  const setUrl = useCallback((next: { q: string; tokoh?: string; komik?: string; ucapan?: string }, push: boolean) => {
     const url = `/suara?${new URLSearchParams(next as Record<string, string>)}`;
     window.history[push ? "pushState" : "replaceState"](null, "", url);
   }, []);
@@ -71,10 +76,10 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
   }, [at, topics, setUrl]);
 
   useEffect(() => {
-    if (!touring || open.length || detail || calm()) return;
+    if (!touring || away || calm()) return;
     const t = setTimeout(() => { setSide(1); setTour((i) => (i + 1) % topics.length); }, TOUR_MS);
     return () => clearTimeout(t);
-  }, [touring, tour, open.length, detail, topics.length]);
+  }, [touring, tour, away, topics.length]);
 
   // A topic plays its months as it comes on: the faces grow as they speak.
   const shown = useRef<Stage | null>(null);
@@ -122,7 +127,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
 
   const turn = useRef(Math.floor(Math.random() * 100));
   const heard = useRef(new Set<number>());
-  const quiet = open.length > 0 || detail !== null || playing || dragging;
+  const quiet = away || playing || dragging;
   useEffect(() => {
     if (quiet || talk) return;
     const say = () => {
@@ -145,16 +150,19 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
     return () => clearInterval(t);
   }, [faces, quiet, talk, spot, now, last]);
   useEffect(() => () => setTalk(null), [faces, quiet, now]);
+  /** What is open now, under a quote's record. */
+  const here = { q: topic.q, ...(tokoh ? { tokoh } : {}), ...(comic ? { komik: String(comic) } : {}) };
   const look = (id: number) => {
     setTouring(false);
-    setUrl({ q: topic.q, ...(tokoh ? { tokoh } : {}), ucapan: String(id) }, true);
+    setUrl({ ...here, ucapan: String(id) }, true);
   };
+  const seed = () => String(1 + Math.floor(Math.random() * 99_998));
 
   // ----------------------------------------------------- wheel, swipe and keys
 
   const wheeled = useRef(0);
   useEffect(() => {
-    if (open.length || detail) return;
+    if (away) return;
     const el = root.current!;
     const wheel = (e: WheelEvent) => {
       if ((e.target as Element).closest("[data-strip]")) return;
@@ -172,7 +180,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
     el.addEventListener("wheel", wheel, { passive: false });
     window.addEventListener("keydown", key);
     return () => { el.removeEventListener("wheel", wheel); window.removeEventListener("keydown", key); };
-  }, [open.length, detail, go, at]);
+  }, [away, go, at]);
 
   const swipe = useRef<{ x: number; y: number } | null>(null);
 
@@ -187,7 +195,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
     const s = spot(ids[ids.length - 1]), r = box.current!.getBoundingClientRect();
     setOrigin(s ? { x: r.left + s.x, y: r.top + s.y, r: s.r } : null);
     setTouring(false);
-    setUrl({ q: topic.q, tokoh: ids.join(",") }, true);
+    setUrl({ q: topic.q, tokoh: ids.join(","), ...(ids.length > 1 ? { komik: seed() } : {}) }, true);
   };
 
   const find = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -245,6 +253,16 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
           {[...topic.label].map((c, i) => <i key={i} aria-hidden style={{ animationDelay: `${i * 28}ms` }}>{c === " " ? "\u00a0" : c}</i>)}
         </b>
       </h1>
+      <button type="button" className={css.read} onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        setOrigin({ x: r.left + r.width / 2, y: r.top + r.height / 2, r: 0 });
+        setTouring(false);
+        setUrl({ q: topic.q, komik: seed() }, true);
+      }}>
+        <Paper />
+        <svg aria-hidden viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round"><path d="M3 3h18v18H3zM3 13l18-3M13 3l-2 8.5M9 12l2 9" /></svg>
+        Baca komiknya
+      </button>
 
       <div
         ref={box} className={css.crowd} data-dragging={dragging || undefined} data-talking={talk ? true : undefined}
@@ -302,7 +320,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
             </button>
           </div>
         ) : null}
-        <p className={css.hint} aria-live="polite">{notice || (dragging ? (target ? "Lepas untuk menyandingkan" : "Seret ke wajah lain") : "")}</p>
+        <p className={css.hint} aria-live="polite">{notice || (dragging ? (target ? "Lepas untuk komik berdua" : "Seret ke wajah lain") : "")}</p>
       </div>
 
       <Waktu key={`waktu ${topic.q}`} stage={topic} now={Math.min(now, last)} talk={talk} onPick={(i) => { setPlaying(false); setNow(i); }} />
@@ -321,13 +339,13 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
         <Link href={`/suara/teks?q=${encodeURIComponent(topic.q)}`}>Semua {topic.total.toLocaleString("id-ID")} ucapan</Link>
       </p>
 
-      {open.length ? (
-        <Cerita key={`cerita ${topic.q}`} q={topic.q} ids={open} faces={topic.faces} origin={origin}
-          held={detail !== null} onDetail={look}
-          onPair={(id) => setUrl({ q: topic.q, tokoh: [open[0], id].join(",") }, false)}
-          onClose={() => setUrl({ q: topic.q }, false)} />
+      {comic ? (
+        <Komik key={`komik ${topic.q} ${open.join()}`} q={topic.q} label={topic.label} ids={open} seed={comic} origin={origin} held={detail !== null} onDetail={look}
+          onShuffle={() => setUrl({ ...here, komik: seed() }, false)} onClose={() => setUrl({ q: topic.q }, false)} />
+      ) : open.length ? (
+        <Cerita key={`cerita ${topic.q}`} q={topic.q} id={open[0]} origin={origin} held={detail !== null} onDetail={look} onClose={() => setUrl({ q: topic.q }, false)} />
       ) : null}
-      {detail ? <Catatan key={`catatan ${detail}`} id={detail} onClose={() => setUrl({ q: topic.q, ...(tokoh ? { tokoh } : {}) }, false)} /> : null}
+      {detail ? <Catatan key={`catatan ${detail}`} id={detail} onClose={() => setUrl(here, false)} /> : null}
     </div>
   );
 }

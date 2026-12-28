@@ -1,0 +1,75 @@
+.book { background: #efe2c4; color: var(--color-ink); }
+.book > button:last-child { top: 8px; right: 12px; width: 42px; height: 42px; background: var(--color-ink); }
+.head { position: absolute; left: 0; right: 66px; top: 0; height: 58px; display: flex; align-items: center; gap: 12px; padding: 0 0 0 18px; }
+.head p { margin: 0 auto 0 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
+.head b { font-weight: 900; }
+.book .shuffle { flex: none; padding: 9px 17px 10px; border: 2.5px solid var(--color-ink); border-radius: 99px; background: none; font-size: 14px; font-weight: 800; }
+.book .shuffle:hover { background: var(--color-gold); }
+.sheet { position: absolute; inset: 58px 16px 52px; touch-action: none; cursor: pointer; }
+.none { padding-top: 30vh; text-align: center; font-size: 19px; font-weight: 700; }
+.page { position: absolute; inset: 0; transform-origin: 0 100%; animation: turn 0.55s cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+.page[data-back] { transform-origin: 100% 100%; animation-name: back; }
+@keyframes turn { from { transform: translateX(60%) rotate(5deg); opacity: 0; } }
+@keyframes back { from { transform: translateX(-60%) rotate(-5deg); opacity: 0; } }
+
+/* Drawn in ink first; the colour comes as they speak. */
+.panel { position: absolute; }
+.picture { position: absolute; inset: 0; background: #d8c69c; overflow: hidden; }
+.picture::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, #16130f 1.1px, transparent 1.5px) 0 0 / 6px 6px; opacity: 0.22; transition: opacity 0.6s; pointer-events: none; }
+.panel[data-on] .picture::after { opacity: 0; }
+.panel[data-on] .picture:has([data-fades])::after { opacity: 0.22; }
+.shot, .view { filter: grayscale(1) sepia(0.25) contrast(1.05) brightness(1.18); transition: filter 0.6s, scale 0.9s cubic-bezier(0.2, 1, 0.3, 1); }
+.panel[data-on] .shot, .panel[data-on] .view { filter: none; }
+.panel[data-on] .shot { scale: 1.03; }
+.shot { position: absolute; }
+.shot[data-fades] { z-index: 1; }
+.shot[data-fades="right"] { mask-image: linear-gradient(90deg, #000 62%, transparent 97%); }
+.shot[data-fades="left"] { mask-image: linear-gradient(-90deg, #000 62%, transparent 97%); }
+.shot img, .shot svg { display: block; width: 100%; height: 100%; }
+.view { width: 100%; height: 100%; object-fit: cover; }
+.panel[data-on] .view { scale: 1.06; }
+/* No portrait: a figure cut from ink on dotted paper, in one of the prints' colours. */
+.picture[data-plain] { background: #d8c69c; transition: background-color 0.6s; }
+.panel[data-on] .picture[data-plain] { background-color: var(--light); }
+.panel[data-on] .picture[data-plain]::after { opacity: 0.5; background-image: radial-gradient(circle, var(--dark) 2.6px, transparent 3.2px); background-size: 13px 13px; }
+.shot path { fill: #16130f; stroke: #f7ecd2; stroke-width: 7; }
+.shot text { fill: #f7ecd2; }
+.picture[data-plain] .shot { z-index: 1; }
+.frame { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.frame polygon { fill: none; stroke: var(--color-ink); stroke-width: 4; stroke-linejoin: round; }
+
+.note, .news { position: absolute; z-index: 1; box-sizing: border-box; margin: 0; padding: 4px 10px 5px; border: 2px solid var(--color-ink); background: #f3cf72; font-size: 12px; font-weight: 800; line-height: 1.2; }
+.note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.news { width: fit-content; padding: 8px 13px 9px; font-size: clamp(14px, 1.2vw, 18px); line-height: 1.25; }
+.cover { position: absolute; margin: 0; color: #f7ecd2; font-family: var(--font-sans); font-size: clamp(38px, 5vw, 84px); font-weight: 900; line-height: 0.95; letter-spacing: -0.04em; overflow-wrap: anywhere; -webkit-text-stroke: 10px var(--color-ink); paint-order: stroke fill; }
+.cover span { display: block; margin-bottom: 8px; font-size: clamp(14px, 1.3vw, 20px); letter-spacing: 0; -webkit-text-stroke-width: 6px; }
+
+.book .bubble { position: absolute; z-index: 2; box-sizing: border-box; border: 0; padding: 11px 16px 13px; background: none; color: var(--color-ink); text-align: left; font-weight: 700; line-height: 1.3; overflow-wrap: break-word; animation: pop 0.42s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+.bubble[data-place="right"] { transform-origin: 0 var(--tail-y); }
+.bubble[data-place="left"] { transform-origin: 100% var(--tail-y); }
+.bubble[data-place="below"] { transform-origin: var(--tail) 0; }
+.bubble[data-place="above"] { transform-origin: var(--tail) 100%; }
+.bubble b { display: block; margin-bottom: 3px; color: #8b2e1f; font-size: max(11.5px, 0.84em); font-weight: 900; line-height: 1.2; }
+.bubble em { display: block; margin-top: 5px; color: #8b2e1f; font-size: max(11.5px, 0.84em); font-style: normal; font-weight: 800; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.bubble:hover em { color: var(--color-ink); }
+@keyframes pop { from { transform: scale(0); } }
+
+.foot { position: absolute; left: 18px; right: 16px; bottom: 0; height: 52px; display: flex; align-items: center; gap: 10px; }
+.foot p { margin: 0 auto 0 0; font-size: 13px; line-height: 1.25; }
+.foot span { min-width: 44px; text-align: center; font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.book .foot button { flex: none; width: 44px; height: 38px; padding: 0; border: 2.5px solid var(--color-ink); border-radius: 12px; background: none; font-size: 19px; font-weight: 900; line-height: 1; }
+.book .foot button:hover:not(:disabled) { background: var(--color-gold); }
+.book .foot button:disabled { opacity: 0.25; cursor: default; }
+.book .foot button[data-ready]:not(:disabled) { background: var(--color-gold); animation: nudge 1.1s ease-in-out infinite alternate; }
+@keyframes nudge { to { transform: translateX(5px); } }
+@media (max-width: 600px) {
+  .head span { display: none; }
+  .head p { font-size: 19px; }
+  .sheet { inset: 58px 8px 60px; }
+  .foot { height: 60px; left: 10px; right: 8px; }
+  .foot p { font-size: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page, .book .bubble, .book .foot button[data-ready]:not(:disabled) { animation: none; }
+  .shot, .view, .picture::after { transition: none; }
+}
