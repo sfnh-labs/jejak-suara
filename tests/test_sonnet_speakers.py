@@ -120,3 +120,60 @@ def test_a_hidden_speaker_is_listed_at_three_records(conn):
                  "VALUES (3, 'kata', 'budi-hermanto', '2026-12-01')")
     assert point_review.list_speakers(conn) == {"listed": 1, "hidden": 0}
     assert conn.execute("SELECT listed FROM figures WHERE id = 'budi-hermanto'").fetchone()[0] == 1
+
+
+BUMN = "Kepala BP BUMN sekaligus Chief Operating Officer (COO) Danantara"
+
+
+def test_a_near_alike_name_is_a_spelling_or_one_letter():
+    near = point_review._near_name
+    assert near("Donny Oskaria", "Dony Oskaria") and near("Dony Oskaria", "Doni Oskaria")
+    assert near("Rizky Dwiyanto", "Riski Dwiyanto")
+    assert near("Al Muzzammil Yusuf", "Almuzzammil Yusuf")
+    assert near("Asrorun Ni'am Sholeh", "Asrorun Niam Sholeh")
+    assert near("Hari Wuryanto", "Heri Wuryanto")  # why the role has to agree too
+    assert not near("Rudi Setiawan", "Budi Setiawan")
+    assert not near("Ari Widodo", "Joko Widodo")
+    assert not near("Prabowo", "Prabowo")  # one word names no one
+
+
+def test_the_same_post_written_shorter_or_longer():
+    same = point_review._same_role
+    assert same(BUMN, "Chief Operating Officer (COO) Badan Pengelola Investasi (BPI) Danantara")
+    assert same(BUMN, "Kepala Badan Pengaturan Badan Usaha Milik Negara (BP BUMN)")
+    assert same("Presiden PKS", "Presiden Partai Keadilan Sejahtera (PKS)")
+    assert same("Kuasa hukum keluarga Bharatu Laurentius", "Pengacara keluarga Bharatu Laurentius")
+    assert same("Kasie Humas Polres Metro Jakarta Selatan (AKP)", "Kasi Humas Polres Metro Jakarta Selatan")
+    assert same("Seskab", "Sekretaris Kabinet")
+
+
+def test_a_post_many_hold_or_another_post_is_not_the_same_role():
+    same = point_review._same_role
+    assert not same("Ketua", "Ketua")
+    assert not same("Anggota DPR RI", "Anggota DPR RI")
+    assert not same("Warga Desa Sukamekar", "Warga Desa Sukamekar")
+    assert not same("Ketua KPK", "Wakil Ketua KPK")
+    assert not same("Mantan Kapolres Bogor Tengah", "Kapolres Bogor Tengah")
+    assert not same("Kapolsek Bogor Tengah", "Camat Bogor Tengah")
+    assert not same("", None)
+
+
+def test_a_near_alike_name_in_the_same_post_joins_the_figure(conn):
+    conn.execute("INSERT INTO figures (id, name, role, aliases, active) VALUES "
+                 "('dony-oskaria', 'Dony Oskaria', ?, '[]', 1)", (BUMN,))
+    _named(conn, 1, "Donny Oskaria", role="Kepala Badan Pengaturan Badan Usaha Milik Negara (BP BUMN)")
+    _named(conn, 2, "Heri Purwanto", role="Kapolsek Waringinkurung")
+    _named(conn, 3, "Hari Purwanto", role="Kepala KSOP Banjarmasin")
+    assert point_review.create_speakers(conn) == {"created": 2, "joined": 1}
+    rows = conn.execute("SELECT point_id, figure_id FROM point_reviews ORDER BY point_id").fetchall()
+    assert [tuple(r) for r in rows] == [(1, "dony-oskaria"), (2, "heri-purwanto"), (3, "hari-purwanto")]
+    # A figure the curator keeps is not given the spelling.
+    assert conn.execute("SELECT aliases FROM figures WHERE id = 'dony-oskaria'").fetchone()[0] == "[]"
+
+
+def test_a_near_alike_name_that_fits_two_figures_joins_neither(conn):
+    for slug, name in (("hari-wuryanto", "Hari Wuryanto"), ("heri-wuryanto", "Heri Wuryanto")):
+        conn.execute("INSERT INTO figures (id, name, role, aliases, active) VALUES "
+                     "(?, ?, 'Bupati Madiun', '[]', 1)", (slug, name))
+    _named(conn, 1, "Harry Wuryanto", role="Bupati Madiun")
+    assert point_review.create_speakers(conn) == {"created": 1, "joined": 0}
