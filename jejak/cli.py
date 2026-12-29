@@ -132,6 +132,12 @@ def main(argv: list[str] | None = None) -> int:
                           help="cluster recent peristiwa again under the current rules")
     p_rc.add_argument("since", help="peristiwa dated this day or later (YYYY-MM-DD)")
     p_rc.add_argument("--apply", action="store_true", help="write it; without, only count")
+    p_mp = sub.add_parser("merge-peristiwa", help="merge peristiwa that are one story into one event")
+    p_mp.add_argument("keep", type=int, help="the event that stays")
+    p_mp.add_argument("dups", type=int, nargs="+", help="the events merged into it")
+    p_mp.add_argument("--stray", action="append", default=[], metavar="ARTICLE",
+                      help="an article of theirs that is about something else: set aside (repeatable)")
+    p_mp.add_argument("--apply", action="store_true", help="write it; without, only count")
     p_ce = sub.add_parser("cluster-eval",
                           help="score the peristiwa clustering against the curator's article labels")
     p_ce.add_argument("since", help="replay peristiwa dated this day or later (YYYY-MM-DD)")
@@ -266,6 +272,17 @@ def main(argv: list[str] | None = None) -> int:
             print("doubtful-speakers:", curation_points.open_doubtful_speakers(conn))
         if args.cmd == "recluster-peristiwa":
             print("recluster-peristiwa:", cluster_mod.recluster_peristiwa(conn, args.since, apply=args.apply))
+        if args.cmd == "merge-peristiwa":
+            from . import merge_events
+            try:
+                stats = merge_events.merge_peristiwa(conn, args.keep, args.dups, args.stray)
+            except merge_events.Refused as e:
+                raise SystemExit(f"merge-peristiwa: {e}")
+            if args.apply:
+                conn.commit()
+            else:
+                conn.rollback()
+            print("merge-peristiwa:" if args.apply else "merge-peristiwa (nothing written):", stats)
         if args.cmd == "cluster-eval":
             from . import cluster_labels
             sets = dict(x.split("=", 1) for x in args.set)
