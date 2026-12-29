@@ -90,8 +90,9 @@ grounded ONLY in the provided source documents.
   and an outlet's own framing do not belong in this ledger — omit them.
 - When {{name}} is quoted, keep the substance of the quote; that utterance is
   the whole point of the entry.
-- If the documents contain nothing {{name}} personally said or did, write a
-  single bullet saying so and nothing else.
+- If the documents contain nothing {{name}} personally said or did, the JUDUL
+  is exactly "Tidak tercatat berucap atau bertindak", with a single bullet
+  saying so and nothing else.
 
 The JUDUL is a ledger heading, NOT a news headline:
 - Start with a verb describing {{name}}'s own act: "Menolak ...", "Menyatakan ...",
@@ -591,10 +592,64 @@ def store_draft(conn: sqlite3.Connection, draft: dict) -> None:
     conn.execute(f"UPDATE events SET {', '.join(sets)} WHERE id = ?", params)
 
 
+# A draft that says the figure did nothing: the heading the prompt asks for
+# and its rewordings, or (the model may leave the heading out) the bullet.
+_SAID = r"(?:ucap|berucap|mengucap|pernyataan|menyatakan|kutipan|bicara|berbicara)\w*"
+_DONE = r"(?:perbuatan|tindakan|bertindak|melakukan|berbuat)"
+_NOTHING_TITLE_RE = re.compile(
+    rf"^(?:tidak|belum)\s+(?:tercatat|ditemukan|terdapat|ada|disebut)\b"
+    rf"(?:.*\b(?:{_SAID}|{_DONE})\b|\s+dalam\s+(?:dokumen|sumber))", re.I)
+_NOTHING_BODY_RE = re.compile(
+    r"\b(?:tidak|tanpa)\s+(?:ada|memuat|berisi|melaporkan|mencatat|tercatat|ditemukan|terdapat)\b"
+    rf"[^.;]{{0,40}}(?:\b{_SAID}\b[^.;]{{0,40}}\b{_DONE}\b|\b{_DONE}\b[^.;]{{0,40}}\b{_SAID}\b)", re.I)
+
+EMPTY_NOTE = "Otomatis: catatan kosong"
+
+
+def says_nothing(title: str | None, summary: str | None) -> bool:
+    """Whether a record's draft only says its figure said and did nothing in
+    the articles. Such a draft is one bullet; "Menyatakan tidak ada ..." is
+    the figure speaking, and an entry with more to tell stands."""
+    bullets = [b for b in (summary or "").splitlines() if b.strip()]
+    if len(bullets) != 1:
+        return False
+    return bool(_NOTHING_TITLE_RE.search((title or "").strip()) or _NOTHING_BODY_RE.search(bullets[0]))
+
+
+def _settle_empty(conn: sqlite3.Connection, event_id: int, draft: dict) -> bool:
+    """Take a record whose draft says nothing off the site, as a curator's
+    "Bukan tindakan tokoh" does, and bring it back once a later article gives
+    it something to say. A curator's own verdict is left alone. Does not
+    commit. Returns whether the record is empty and down."""
+    ev = conn.execute("SELECT kind, framing, curated FROM events WHERE id = ?", (event_id,)).fetchone()
+    label = conn.execute("SELECT note FROM curation_labels WHERE event_id = ?", (event_id,)).fetchone()
+    ours = label is not None and (label["note"] or "").startswith(EMPTY_NOTE)
+    empty = (ev["kind"] == "record" and ev["framing"] != "about"
+             and says_nothing(draft["title"], draft["summary_text"]))
+    if not empty:
+        if ours and ev["curated"] == "rejected":
+            conn.execute("UPDATE events SET curated = NULL WHERE id = ?", (event_id,))
+            conn.execute("DELETE FROM curation_labels WHERE event_id = ?", (event_id,))
+        return False
+    if ev["curated"] is not None or label is not None:
+        return ours
+    conn.execute("UPDATE events SET curated = 'rejected' WHERE id = ?", (event_id,))
+    conn.execute(
+        """INSERT INTO curation_labels
+                  (event_id, verdict, reasons, note, kind, figure_id, title, summary,
+                   outlets, suggested, decided_at)
+           SELECT id, 'rejected', '["not_their_action"]', ?, kind, figure_id, title, ?, ?, NULL, ?
+             FROM events WHERE id = ?""",
+        (f"{EMPTY_NOTE}, tokoh tidak berucap atau bertindak", draft["summary_text"],
+         draft["corroboration"], datetime.now(timezone.utc).isoformat(), event_id))
+    return True
+
+
 def summarize_event(conn: sqlite3.Connection, event_id: int) -> dict:
     """Generate a grounded entry for one event and store it.
 
-    Sets the event status to 'approved' (the summary has been written).
+    Sets the event status to 'approved' (the summary has been written). A
+    record whose entry says its figure did nothing is kept off the site.
     Returns a small result dict for logging.
     """
     ev = conn.execute("SELECT status FROM events WHERE id = ?", (event_id,)).fetchone()
@@ -611,6 +666,7 @@ def summarize_event(conn: sqlite3.Connection, event_id: int) -> dict:
         )
     draft = draft_event(conn, event_id)
     store_draft(conn, draft)
+    empty = _settle_empty(conn, event_id, draft)
     conn.commit()
     return {
         "event_id": event_id,
@@ -622,6 +678,7 @@ def summarize_event(conn: sqlite3.Connection, event_id: int) -> dict:
         "title": draft["title"],
         "category": draft["category"],
         "model": draft["model"],
+        "empty": empty,
     }
 
 
