@@ -104,12 +104,26 @@ def test_a_stray_is_set_aside_with_its_quotes(conn):
     assert conn.execute("SELECT event_id FROM event_quotes WHERE id = 4").fetchone()[0] == eid
 
 
+@pytest.mark.parametrize("kept, moved, want", [
+    ((None, "auto"), ("amran", "auto"), ("amran", "auto")),
+    ((None, "auto"), ("amran", "point"), ("amran", "point")),
+    (("amran", "point"), (None, "auto"), ("amran", "point")),
+    (("amran", "curator"), (None, "point"), ("amran", "curator")),
+])
+def test_of_two_quotes_with_the_same_words_the_known_speaker_stays(conn, kept, moved, want):
+    conn.execute("UPDATE event_quotes SET figure_id = ?, assigned_by = ? WHERE id = 1", kept)
+    conn.execute("UPDATE event_quotes SET figure_id = ?, assigned_by = ? WHERE id = 2", moved)
+    merge_peristiwa(conn, 1, [2])
+    assert tuple(conn.execute("SELECT figure_id, assigned_by FROM event_quotes WHERE id = 1").fetchone()) == want
+
+
 @pytest.mark.parametrize("keep, dups, strays, setup", [
     (1, [], [], None),
     (1, [1], [], None),
     (1, [99], [], None),
     (1, [9], [], None),  # a record
     (1, [2], ["nope"], None),
+    (1, [2], ["b1"], None),  # leaves two outlets
     (1, [2], [], "UPDATE events SET status = 'dissolved' WHERE id = 2"),
     (1, [2], [], "UPDATE events SET curated = 'rejected' WHERE id = 2"),
     (1, [2], [], "UPDATE events SET title_by = 'curator' WHERE id = 2"),

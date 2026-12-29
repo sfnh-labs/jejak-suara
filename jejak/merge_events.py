@@ -50,6 +50,11 @@ def _check(conn: sqlite3.Connection, keep: int, dups: list[int], strays: list[st
     from .cluster_labels import load
     labels = load(conn)
     staying = held - set(strays)
+    from .cluster import PERISTIWA_MIN_OUTLETS
+    outlets = conn.execute(f"SELECT count(DISTINCT source) FROM articles WHERE event_id IN ({marks}) "
+                           f"AND id NOT IN ({','.join('?' * len(strays))})", [*ids, *strays]).fetchone()[0]
+    if outlets < PERISTIWA_MIN_OUTLETS:
+        raise Refused(f"only {outlets} outlet(s) would be left; a peristiwa needs {PERISTIWA_MIN_OUTLETS}")
     for a in staying:
         if labels.apart.get(a, set()) & staying:
             raise Refused(f"the curator marked article {a} as not the same story")
@@ -108,8 +113,8 @@ def _move_followups(conn: sqlite3.Connection, keep: int, ids: list[int]) -> None
 def merge_peristiwa(conn: sqlite3.Connection, keep: int, dups: list[int],
                     strays: list[str] | None = None) -> dict[str, int]:
     """Merge `dups` into `keep`. Raises Refused before writing anything if it
-    should not be done. Does not commit; promote_peristiwa and summarize
-    finish the kept event."""
+    should not be done. Does not commit. The next cluster and summarize runs
+    find the kept event's related figures and write its entry."""
     from .cluster import _move_quotes, _reopen_if_summarized
     strays = list(dict.fromkeys(strays or []))
     _check(conn, keep, dups, strays)
@@ -143,7 +148,7 @@ def merge_peristiwa(conn: sqlite3.Connection, keep: int, dups: list[int],
         conn.execute("UPDATE events SET status = 'dissolved' WHERE id = ?", (dup,))
         conn.execute("DELETE FROM event_summaries WHERE event_id = ?", (dup,))
         conn.execute("DELETE FROM event_figures WHERE event_id = ?", (dup,))
-    # Found again from the merged coverage: promote_peristiwa, link.
+    # Found again from the merged coverage by the cluster and link stages.
     conn.execute("DELETE FROM event_figures WHERE event_id = ?", (keep,))
     conn.execute("DELETE FROM record_links WHERE peristiwa_id = ? AND verdict IS NULL", (keep,))
     conn.execute("DELETE FROM stage_failures WHERE stage = 'summarize' AND event_id = ?", (keep,))

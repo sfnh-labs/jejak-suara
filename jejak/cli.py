@@ -280,7 +280,6 @@ def main(argv: list[str] | None = None) -> int:
                 raise SystemExit(f"merge-peristiwa: {e}")
             if args.apply:
                 conn.commit()
-                cluster_mod.promote_peristiwa(conn)
             else:
                 conn.rollback()
             print("merge-peristiwa:" if args.apply else "merge-peristiwa (nothing written):", stats)

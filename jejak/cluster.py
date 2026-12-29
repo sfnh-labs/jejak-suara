@@ -634,24 +634,32 @@ def prune_candidates(conn: sqlite3.Connection) -> int:
     return len(stale) + len(kept)
 
 
+def _speaker_rank(q: sqlite3.Row) -> int:
+    """How well a quote's speaker is known: named by the curator, by an answer
+    to a point or a lesson, by the pipeline, or not at all."""
+    if q["assigned_by"] == "curator":
+        return 3
+    return 2 if q["assigned_by"] != "auto" else 1 if q["figure_id"] else 0
+
+
 def _move_quotes(conn: sqlite3.Connection, article_id: str, event_id: int) -> None:
     """An article's quotes follow it to `event_id`. Where the event already
     holds the same words from another outlet, the two become one quote: the
-    curator's speaker and their rulings on whom it is about are kept, and the
+    better known speaker and rulings on whom it is about are kept, and the
     duplicate goes (its open points are settled at the next points run)."""
     for q in conn.execute(
         "SELECT id, quote, speaker, figure_id, assigned_by FROM event_quotes "
         "WHERE article_id = ? AND event_id <> ?", (article_id, event_id)).fetchall():
         keep = conn.execute(
-            "SELECT id, assigned_by FROM event_quotes WHERE event_id = ? AND quote = ?",
+            "SELECT id, figure_id, assigned_by FROM event_quotes WHERE event_id = ? AND quote = ?",
             (event_id, q["quote"])).fetchone()
         if keep is None:
             conn.execute("UPDATE event_quotes SET event_id = ? WHERE id = ?", (event_id, q["id"]))
             continue
-        if q["assigned_by"] == "curator" and keep["assigned_by"] != "curator":
+        if _speaker_rank(q) > _speaker_rank(keep):
             conn.execute(
-                "UPDATE event_quotes SET speaker = ?, figure_id = ?, assigned_by = 'curator' WHERE id = ?",
-                (q["speaker"], q["figure_id"], keep["id"]))
+                "UPDATE event_quotes SET speaker = ?, figure_id = ?, assigned_by = ? WHERE id = ?",
+                (q["speaker"], q["figure_id"], q["assigned_by"], keep["id"]))
         conn.execute(
             """INSERT INTO quote_subjects (quote_id, figure_id, status, band, assigned_by, created_at)
                SELECT ?, figure_id, status, band, assigned_by, created_at
