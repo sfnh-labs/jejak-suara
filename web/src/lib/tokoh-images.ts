@@ -425,6 +425,82 @@ export const TOKOH_IMAGES: Record<string, Portrait> = {
     portrait: "yusril-ihza-mahendra.webp",
     avatar: "yusril-ihza-mahendra-avatar.webp",
   },
+  "agus-andrianto": {
+    portrait: "agus-andrianto.webp",
+    avatar: "agus-andrianto-avatar.webp",
+  },
+  "ahmad-rizal-ramdhani": {
+    portrait: "ahmad-rizal-ramdhani.webp",
+    avatar: "ahmad-rizal-ramdhani-avatar.webp",
+  },
+  "alex-indra-lukman": {
+    portrait: "alex-indra-lukman.webp",
+    avatar: "alex-indra-lukman-avatar.webp",
+  },
+  "almuzzammil-yusuf": {
+    portrait: "almuzzammil-yusuf.webp",
+    avatar: "almuzzammil-yusuf-avatar.webp",
+  },
+  "anne-purba": {
+    portrait: "anne-purba.webp",
+    avatar: "anne-purba-avatar.webp",
+  },
+  "antonio-guterres": {
+    portrait: "antonio-guterres.webp",
+    avatar: "antonio-guterres-avatar.webp",
+  },
+  "arifah-choiri-fauzi": {
+    portrait: "arifah-choiri-fauzi.webp",
+    avatar: "arifah-choiri-fauzi-avatar.webp",
+  },
+  "bestari-barus": {
+    portrait: "bestari-barus.webp",
+    avatar: "bestari-barus-avatar.webp",
+  },
+  "bobby-rasyidin": {
+    portrait: "bobby-rasyidin.webp",
+    avatar: "bobby-rasyidin-avatar.webp",
+  },
+  "budi-hermanto": {
+    portrait: "budi-hermanto.webp",
+    avatar: "budi-hermanto-avatar.webp",
+  },
+  "chico-hakim": {
+    portrait: "chico-hakim.webp",
+    avatar: "chico-hakim-avatar.webp",
+  },
+  "destry-damayanti": {
+    portrait: "destry-damayanti.webp",
+    avatar: "destry-damayanti-avatar.webp",
+  },
+  "dony-oskaria": {
+    portrait: "dony-oskaria.webp",
+    avatar: "dony-oskaria-avatar.webp",
+  },
+  "hasan-nasbi": {
+    portrait: "hasan-nasbi.webp",
+    avatar: "hasan-nasbi-avatar.webp",
+  },
+  "herman-khaeron": {
+    portrait: "herman-khaeron.webp",
+    avatar: "herman-khaeron-avatar.webp",
+  },
+  "hotman-paris": {
+    portrait: "hotman-paris.webp",
+    avatar: "hotman-paris-avatar.webp",
+  },
+  "jazilul-fawaid": {
+    portrait: "jazilul-fawaid.webp",
+    avatar: "jazilul-fawaid-avatar.webp",
+  },
+  "marco-rubio": {
+    portrait: "marco-rubio.webp",
+    avatar: "marco-rubio-avatar.webp",
+  },
+  "pratikno": {
+    portrait: "pratikno.webp",
+    avatar: "pratikno-avatar.webp",
+  },
 };
 
 export function figureImage(
