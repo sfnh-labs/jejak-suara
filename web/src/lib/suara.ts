@@ -52,7 +52,8 @@ const WALL: { q: string; label: string; image: number }[] = [
   { q: "sekolah rakyat", label: "Sekolah Rakyat", image: 1558 },
   { q: "sepak bola", label: "Sepak Bola", image: 22472 },
 ];
-const FACES = 16;
+/** People on stage in one month, and the quotes each has ready there. */
+const FACES = 16, SAYS = 2;
 /** What a face says in passing: whole, and short enough to read as it floats by. */
 const PASSING = 120;
 /** Quotes in one person's story, and the length that reads at a glance. */
@@ -190,7 +191,7 @@ export async function deck(): Promise<Stage[]> {
   return Promise.all(WALL.map((w) => stage(w.q)));
 }
 
-/** Who talks about a topic, and how much in each month from the first to the last. */
+/** Who talks about a topic, and how much in each month from the first to the last: everyone among the most heard of any month. */
 export async function stage(q: string): Promise<Stage> {
   const phrases = phrasesOf(q);
   const hits = phrases.length ? await hitsFor(phrases) : [];
@@ -211,12 +212,20 @@ export async function stage(q: string): Promise<Stage> {
     for (const i of items) n[at.get(i.month)!]++;
     return n;
   };
-  const people = byFigure(hits);
+  const inMonth = new Map<string, Item[]>();
+  for (const h of hits) inMonth.set(h.month, [...(inMonth.get(h.month) ?? []), h]);
+  const heard = new Set([...inMonth.values()].flatMap((l) => byFigure(l).slice(0, FACES).map((p) => p[0].figure)));
+  const people = byFigure(hits).filter((p) => heard.has(p[0].figure));
+  /** Short words from every month they spoke in; where there are none, the longer ones that still fit. */
+  const passing = (p: Item[]) => [...new Set(p.map((i) => i.month))].flatMap((m) => {
+    const said = p.filter((i) => i.month === m), upTo = (n: number) => said.filter((i) => i.quote.length <= n);
+    return spread([PASSING, SHORT, LONGER].map(upTo).find((l) => l.length) ?? [], SAYS, (i) => Number(i.judged));
+  });
   return {
-    q: clean(q), label, image: topicImage(phrases), total: hits.length, months, perMonth: perMonth(hits), others: Math.max(0, people.length - FACES),
-    faces: people.slice(0, FACES).map((p) => ({
+    q: clean(q), label, image: topicImage(phrases), total: hits.length, months, perMonth: perMonth(hits),
+    faces: people.map((p) => ({
       id: p[0].figure, name: p[0].name, role: p[0].role, avatar: p[0].avatar, count: p.length, perMonth: perMonth(p),
-      says: spread(p.filter((i) => i.quote.length <= PASSING), 8, (i) => Number(i.judged)).map((i) => ({ id: i.id, text: i.quote, month: at.get(i.month)!, judged: i.judged })),
+      says: passing(p).map((i) => ({ id: i.id, text: i.quote, month: at.get(i.month)!, judged: i.judged })),
     })),
   };
 }

@@ -12,7 +12,7 @@ import Cerita from "./Cerita";
 import Komik from "./Komik";
 import type { Origin } from "./Layar";
 import { Paper, PaperFilters } from "./Paper";
-import { radii, useCrowd } from "./useCrowd";
+import { scale, useCrowd } from "./useCrowd";
 import Waktu, { monthName } from "./Waktu";
 import css from "./panggung.module.css";
 
@@ -43,7 +43,6 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
 
   const last = topic.months.length - 1;
   const [now, setNow] = useState(last);
-  const [playing, setPlaying] = useState(false);
   const [leaving, setLeaving] = useState<Face[]>([]);
   const [talk, setTalk] = useState<({ face: Face } & Face["says"][number]) | null>(null);
   const [origin, setOrigin] = useState<Origin | null>(null);
@@ -60,8 +59,14 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
   const crowd = useCrowd(box, away, useCallback((id: string) => setLeaving((l) => l.filter((f) => f.id !== id)), []));
 
   const phone = size.w > 0 && size.w < 600;
-  const faces = useMemo(() => topic.faces.slice(0, phone ? 11 : undefined), [topic, phone]);
-  const soFar = useMemo(() => faces.map((f) => f.perMonth.slice(0, now + 1).reduce((a, b) => a + b, 0)), [faces, now]);
+  const faces = topic.faces;
+  // Each month stands alone: its most heard people, and only what was said in it.
+  const perMonth = useMemo(() => topic.months.map((_, m) => {
+    const said = faces.map((f) => f.perMonth[m]);
+    const on = new Set(said.map((_, i) => i).filter((i) => said[i]).sort((a, b) => said[b] - said[a]).slice(0, phone ? 11 : 16));
+    return said.map((n, i) => (on.has(i) ? n : 0));
+  }), [topic, faces, phone]);
+  const said = perMonth[Math.min(now, last)];
 
   // ------------------------------------------------------------- moving about
 
@@ -83,7 +88,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
     return () => clearTimeout(t);
   }, [touring, tour, away, topics.length]);
 
-  // A topic plays its months as it comes on: the faces grow as they speak.
+  // A topic comes on at its latest month.
   const shown = useRef<Stage | null>(null);
   useLayoutEffect(() => {
     if (shown.current === topic) return;
@@ -94,15 +99,8 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
       setLeaving((l) => [...l, ...old.faces.filter((f) => !l.some((x) => x.id === f.id))].filter((f) => !stay.has(f.id)));
     }
     setTalk(null);
-    setNow(calm() ? last : 0);
-    setPlaying(!calm());
+    setNow(last);
   }, [topic, last]);
-  useEffect(() => {
-    if (!playing) return;
-    if (now >= last) { setPlaying(false); return; }
-    const t = setTimeout(() => setNow((n) => Math.min(last, n + 1)), Math.min(220, Math.max(70, 4200 / (last + 1))));
-    return () => clearTimeout(t);
-  }, [playing, now, last]);
 
   useEffect(() => {
     const el = box.current!;
@@ -116,9 +114,9 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
   useEffect(() => { speak(talk?.face.id ?? null); }, [talk, speak]);
   useEffect(() => {
     if (!size.w) return;
-    const full = radii(faces.map((f) => f.count), size.w, size.h);
-    cast(new Map(faces.map((f, i) => [f.id, soFar[i] ? full[i] * Math.max(0.3, Math.sqrt(soFar[i] / f.count)) : 0])), side);
-  }, [faces, soFar, size, side, cast]);
+    const sized = scale(perMonth.map((m) => m.filter(Boolean)), size.w, size.h);
+    cast(new Map(faces.map((f, i) => [f.id, said[i] ? sized(said[i]) : 0])), side);
+  }, [faces, perMonth, said, size, side, cast]);
 
   useEffect(() => {
     const s = strip.current, a = s?.querySelector<HTMLElement>("[aria-current]");
@@ -129,28 +127,23 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
 
   const turn = useRef(Math.floor(Math.random() * 100));
   const heard = useRef(new Set<number>());
-  const quiet = away || playing || dragging;
+  const quiet = away || dragging;
   useEffect(() => {
     if (quiet || talk) return;
     const say = () => {
-      // Nothing said after the line. Held at a month, what was said nearest before it.
-      const can = faces.filter((f) => f.says.some((s) => s.month <= now) && (spot(f.id)?.r ?? 0) > 20);
+      const can = faces.filter((f, i) => said[i] && f.says.some((s) => s.month === now) && (spot(f.id)?.r ?? 0) > 20);
       if (!can.length) return;
-      if (now < last) {
-        const latest = (f: Face) => f.says.reduce((m, s) => (s.month <= now ? Math.max(m, s.month) : m), -1);
-        can.sort((a, b) => latest(b) - latest(a)).splice(4);
-      }
       // The few with public reactions to show go first, once each.
       for (const face of can) {
-        const s = face.says.find((x) => x.judged && x.month <= now && !heard.current.has(x.id));
+        const s = face.says.find((x) => x.judged && x.month === now && !heard.current.has(x.id));
         if (s) { heard.current.add(s.id); return setTalk({ face, ...s }); }
       }
-      const i = turn.current++, f = can[i % can.length], said = f.says.filter((s) => s.month <= now);
-      setTalk({ face: f, ...(now < last ? said[said.length - 1] : said[i % said.length]) });
+      const i = turn.current++, f = can[i % can.length], words = f.says.filter((s) => s.month === now);
+      setTalk({ face: f, ...words[Math.floor(i / can.length) % words.length] });
     };
     const t = setInterval(say, BREATH_MS);
     return () => clearInterval(t);
-  }, [faces, quiet, talk, spot, now, last]);
+  }, [faces, said, quiet, talk, spot, now]);
   useEffect(() => () => setTalk(null), [faces, quiet, now]);
   /** What is open now, under a quote's record. */
   const here = { q: topic.q, ...(tokoh ? { tokoh } : {}), ...(comic ? { komik: String(comic) } : {}) };
@@ -220,7 +213,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
     setUrl({ q: found.q }, true);
   };
 
-  const all = [...faces.map((f, i) => ({ f, n: soFar[i], out: false })), ...leaving.filter((l) => !faces.some((f) => f.id === l.id)).map((f) => ({ f, n: 0, out: true }))];
+  const all = [...faces.map((f, i) => ({ f, n: said[i], out: false })), ...leaving.filter((l) => !faces.some((f) => f.id === l.id)).map((f) => ({ f, n: 0, out: true }))];
 
   return (
     <div
@@ -322,7 +315,8 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
             <span className={css.name}>{f.name.length <= 10 ? f.name : firstName(f.name)}</span>
           </button>
         ))}
-        {talk ? (
+        {/* Words of the topic before have no place among this one's months. */}
+        {talk && faces.includes(talk.face) ? (
           <div key={talk.id} ref={crowd.follower(talk.face.id)} className={css.talk}>
             {/* It leaves when its animation ends, which hovering or focusing it holds. */}
             <button type="button" onClick={() => look(talk.id)} onAnimationEnd={(e) => { if (e.target === e.currentTarget) setTalk(null); }}>
@@ -333,10 +327,10 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
             </button>
           </div>
         ) : null}
-        <p className={css.hint} aria-live="polite">{notice || (dragging ? (target ? "Lepas untuk komik berdua" : "Seret ke wajah lain") : "")}</p>
+        <p className={css.hint} aria-live="polite">{notice || (dragging ? (target ? "Lepas untuk komik berdua" : "Seret ke wajah lain") : said.some(Boolean) ? "" : "Tidak ada ucapan di bulan ini")}</p>
       </div>
 
-      <Waktu key={`waktu ${topic.q}`} stage={topic} now={Math.min(now, last)} talk={talk} onPick={(i) => { setPlaying(false); setNow(i); }} />
+      <Waktu key={`waktu ${topic.q}`} stage={topic} now={Math.min(now, last)} onPick={(i) => { setTouring(false); setNow(i); }} />
 
       <div ref={strip} className={css.strip} data-strip role="group" aria-label="Topik">
         {topics.map((t, i) => (
@@ -348,8 +342,8 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
         ))}
       </div>
       <p className={css.small}>
-        Makin besar wajahnya, makin sering bicara. Ilustrasi, bukan foto.{" "}
-        <b>{topic.total.toLocaleString("id-ID")} ucapan</b>
+        Makin besar wajahnya, makin sering bicara bulan itu. Ilustrasi, bukan foto.{" "}
+        <b>{topic.total.toLocaleString("id-ID")} ucapan sejak {monthName(topic.months[0])}</b>
       </p>
 
       {comic ? (

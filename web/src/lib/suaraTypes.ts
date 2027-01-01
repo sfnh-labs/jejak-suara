@@ -33,7 +33,7 @@ export interface Detail extends SuaraQuote {
   sources: { source: string; url: string; title: string }[];
 }
 
-/** `says`: short quotes for passing by, each with its place in the stage's `months`. */
+/** `says`: a few short quotes of each month, for passing by, with its place in the stage's `months`. */
 export interface Face { id: string; name: string; role: string; avatar: string | null; count: number; perMonth: number[]; says: { id: number; text: string; month: number; judged: boolean }[] }
 
 export interface Stage {
@@ -44,8 +44,6 @@ export interface Stage {
   months: string[];
   perMonth: number[];
   faces: Face[];
-  /** People beyond the ones shown. */
-  others: number;
 }
 
 export interface Story {

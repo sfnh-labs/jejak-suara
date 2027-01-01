@@ -27,16 +27,20 @@ function place(id: string, b: Body, all: [string, Body][], { tw, th, w, h }: { t
   return spots.reduce((best, s) => (cost(s) < cost(best) ? s : best))[0];
 }
 
-/** Radii whose areas follow the values and together fill a part of the box; none under `min`. */
-export function radii(values: number[], w: number, h: number): number[] {
-  const min = w < 600 ? 25 : 32, top = Math.max(...values, 1), room = w * h * (w < 600 ? 0.4 : 0.36);
+/**
+ * How large a count is drawn, its area following the count; none under `min`.
+ * One measure for all `months` of a topic, set so the fullest fits its part of
+ * the box: a quiet month then looks quiet beside a loud one.
+ */
+export function scale(months: number[][], w: number, h: number): (count: number) => number {
+  const min = w < 600 ? 25 : 32, top = Math.max(...months.flat(), 1), room = w * h * (w < 600 ? 0.4 : 0.36);
   let lo = min, hi = Math.min(w, h) * 0.36;
-  const size = (max: number) => values.map((v) => Math.max(min, max * Math.sqrt(v / top)));
+  const size = (max: number, v: number) => Math.max(min, max * Math.sqrt(v / top));
   for (let i = 0; i < 14; i++) {
     const mid = (lo + hi) / 2;
-    if (size(mid).reduce((a, r) => a + Math.PI * (r + GAP / 2) ** 2, 0) > room) hi = mid; else lo = mid;
+    if (months.some((m) => m.reduce((a, v) => a + Math.PI * (size(mid, v) + GAP / 2) ** 2, 0) > room)) hi = mid; else lo = mid;
   }
-  return size(lo);
+  return (count) => size(lo, count);
 }
 
 /**

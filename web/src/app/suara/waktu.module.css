@@ -1,8 +1,7 @@
 .time { position: relative; z-index: 1; width: min(860px, 100% - 40px); margin: 0 auto; padding: 46px 0 32px; cursor: ew-resize; touch-action: none; }
 .wave { position: relative; height: 46px; display: flex; }
 .bar { flex: 1; min-width: 0; display: grid; place-items: center; }
-.bar i { width: min(62%, 14px); border-radius: 99px; background: #ffffff47; transition: background 0.2s; }
-.bar[data-on] i { background: #f7ecd2; }
+.bar i { width: min(62%, 14px); border-radius: 99px; background: #f7ecd2b0; transition: background 0.2s; }
 .bar[data-now] i { background: var(--color-gold); }
 .wave input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
 .wave:has(input:focus-visible) { outline: 3px solid var(--color-gold); outline-offset: 6px; border-radius: 8px; }
@@ -16,8 +15,4 @@
 .year { position: absolute; left: var(--at); top: calc(100% + 13px); transform: translateX(-50%); font-size: 12px; font-weight: 800; color: #ffffffb0; }
 .year::before { content: ""; position: absolute; left: 50%; bottom: 100%; width: 1px; height: 8px; background: #ffffff80; }
 
-.pin { position: absolute; z-index: 1; left: var(--at); top: calc(100% + 3px); width: 28px; height: 28px; margin-left: -14px; animation: land 0.4s cubic-bezier(0.3, 1.7, 0.5, 1); }
-.pin::before { content: ""; position: absolute; left: 50%; bottom: calc(100% - 2px); width: 2px; height: 26px; margin-left: -1px; background: var(--color-gold); }
-.pin img, .pin b { position: absolute; inset: 0; box-sizing: border-box; display: grid; place-items: center; width: 100%; height: 100%; border: 2px solid var(--color-gold); border-radius: 50%; object-fit: cover; background: #8b2e1f; font-size: 10px; }
-@keyframes land { from { transform: translateY(16px) scale(0.2); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .line, .tag { transition: none; } .pin { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .line, .tag { transition: none; } }
