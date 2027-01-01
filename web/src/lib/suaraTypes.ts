@@ -40,6 +40,8 @@ export interface Stage {
   q: string;
   label: string;
   image: string | null;
+  /** When its newest quote was said, in ms. */
+  latest: number;
   total: number;
   months: string[];
   perMonth: number[];

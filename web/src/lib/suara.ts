@@ -186,9 +186,10 @@ function byFigure(hits: Item[]): Item[][] {
   return [...m.values()].sort((a, b) => b.length - a.length || a[0].name.localeCompare(b[0].name, "id"));
 }
 
-/** Every topic of the wall, ready to move between without loading. */
+/** Every topic of the wall, ready to move between without loading: the one spoken of last comes first. */
 export async function deck(): Promise<Stage[]> {
-  return Promise.all(WALL.map((w) => stage(w.q)));
+  const topics = await Promise.all(WALL.map((w) => stage(w.q)));
+  return topics.sort((a, b) => b.latest - a.latest || b.total - a.total);
 }
 
 /** Who talks about a topic, and how much in each month from the first to the last: everyone among the most heard of any month. */
@@ -221,8 +222,11 @@ export async function stage(q: string): Promise<Stage> {
     const said = p.filter((i) => i.month === m), upTo = (n: number) => said.filter((i) => i.quote.length <= n);
     return spread([PASSING, SHORT, LONGER].map(upTo).find((l) => l.length) ?? [], SAYS, (i) => Number(i.judged));
   });
+  // An outlet's wrong date can lie ahead of today, which is no news.
+  const today = Date.now();
+  const latest = hits.reduce((t, i) => { const d = Date.parse(i.date); return d <= today && d > t ? d : t; }, 0);
   return {
-    q: clean(q), label, image: topicImage(phrases), total: hits.length, months, perMonth: perMonth(hits),
+    q: clean(q), label, latest, image: topicImage(phrases), total: hits.length, months, perMonth: perMonth(hits),
     faces: people.map((p) => ({
       id: p[0].figure, name: p[0].name, role: p[0].role, avatar: p[0].avatar, count: p.length, perMonth: perMonth(p),
       says: passing(p).map((i) => ({ id: i.id, text: i.quote, month: at.get(i.month)!, judged: i.judged })),

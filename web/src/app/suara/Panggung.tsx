@@ -120,7 +120,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
 
   useEffect(() => {
     const s = strip.current, a = s?.querySelector<HTMLElement>("[aria-current]");
-    if (s && a) s.scrollTo({ left: a.offsetLeft - s.clientWidth / 2 + a.offsetWidth / 2, behavior: calm() ? "auto" : "smooth" });
+    if (s && a) s.scrollTo({ left: a.offsetLeft - s.clientWidth / 2 + a.offsetWidth / 2, top: a.offsetTop - s.clientHeight / 2 + a.offsetHeight / 2, behavior: calm() ? "auto" : "smooth" });
   }, [at]);
 
   // ------------------------------------------------ what they say in passing

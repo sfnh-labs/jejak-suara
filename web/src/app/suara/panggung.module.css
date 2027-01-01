@@ -73,6 +73,15 @@
 .top { z-index: 6; }
 .small { margin: 0; padding: 0 16px 10px; text-align: center; font-size: 12px; color: #ffffffb8; }
 .small b { color: #fff; font-weight: 700; }
+/* On a desktop the topics stand in the first column, the scene beside them. */
+@media (min-width: 901px) {
+  .root { --list: clamp(168px, 14vw, 208px); padding-left: var(--list); }
+  .top { margin-left: calc(-1 * var(--list)); }
+  .strip { position: absolute; left: 0; top: 74px; bottom: 0; width: var(--list); box-sizing: border-box; flex-direction: column; overflow: hidden auto; padding: 8px 14px 18px clamp(16px, 2vw, 28px); touch-action: pan-y; }
+  .strip button { flex: 1 0 50px; width: 100%; max-height: 78px; }
+  .strip button:first-child, .strip button:last-child { margin-inline: 0; }
+  .strip button[aria-current] { scale: 1.04; }
+}
 @media (min-width: 601px) and (max-width: 900px) {
   .menu[data-finding] { display: none; }
 }
