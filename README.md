@@ -289,6 +289,11 @@ build that reads it**, or every page query fails on the missing column:
 python scripts/sync_to_neon.py --schema    # DDL only, touches no rows
 ```
 
+The home page, "Apa kata mereka?" (`web/src/app/suara/`), also needs `JEJAK_DB`: it reads
+quotes from `event_quotes`, which the push does not send to Neon. Without it `/` shows the
+newest records instead, the same page as `/terbaru`. After adding portraits, run
+`scripts/find_portrait_faces.py` so the comic knows where each face is.
+
 The deployed site has no `JEJAK_DB`, so it has no curation pages. The Cloudflare
 Access setup below dates from when it did, and is only needed if `/kurasi` is ever
 served remotely again.

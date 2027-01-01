@@ -1,0 +1,7 @@
+.dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #0f1830; color: #fff; overflow: hidden; user-select: none; -webkit-user-select: none; }
+.dialog:focus { outline: none; }
+.dialog::backdrop { background: none; }
+.dialog button { font: inherit; color: inherit; cursor: pointer; }
+.dialog :focus-visible { outline: 3px solid var(--color-gold); outline-offset: 3px; }
+.dialog .close { position: absolute; right: 16px; top: 28px; z-index: 5; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: #0f183099; color: #fff; backdrop-filter: blur(10px); }
+.dialog .close:hover { background: #0f1830; }
