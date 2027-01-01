@@ -1,9 +1,9 @@
 /**
- * "Apa kata mereka?" (/suara): search what tracked figures were quoted saying.
+ * "Apa kata mereka?", the home page: what tracked figures were quoted saying.
  *
- * PROTOTYPE, local only. It reads jejak.db, since quotes (event_quotes) are not
- * pushed to Neon, and never writes to it: the search index lives in this
- * process's memory and is rebuilt when it is older than REFRESH_MS.
+ * It reads jejak.db, since quotes (event_quotes) are not pushed to Neon, and
+ * never writes to it: the search index lives in this process's memory and is
+ * rebuilt when it is older than REFRESH_MS.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { dice } from "@/lib/dice";
@@ -14,16 +14,15 @@ import { figureImage } from "@/lib/tokoh-images";
 import { withoutTitleRepeats } from "@/components/SummaryList";
 import { MIN_FIGURE_SAMPLE, toDisplayScore } from "@/lib/design";
 import FACE_AT from "@/lib/tokoh-faces.json";
-import type { ComicPage, Detail, Reaction, Stage, Story, SuaraQuote, SuaraResult, SuaraSpeaker } from "@/lib/suaraTypes";
+import type { ComicPage, Detail, Reaction, Stage, Story, SuaraQuote } from "@/lib/suaraTypes";
 
 const REFRESH_MS = 30 * 60_000;
-export const PAGE = 20;
 
 interface Item extends SuaraQuote { group: GroupId; event: number }
 interface Index { db: DatabaseSync; items: Map<number, Item>; at: number }
 
 // Kept on globalThis: next dev reloads this module on every edit.
-const store = globalThis as unknown as { suaraIndex2?: Promise<Index> };
+const store = globalThis as unknown as { suaraIndex2?: Promise<Index>; suaraNext?: Promise<void> };
 
 /** Other ways a topic is written, searched together. */
 const SAME: string[][] = [
@@ -127,90 +126,39 @@ function wibMonth(iso: string): string {
 
 async function index(): Promise<Index> {
   const current = store.suaraIndex2;
-  if (current && Date.now() - (await current).at < REFRESH_MS) return current;
-  store.suaraIndex2 = build();
-  store.suaraIndex2.catch(() => { store.suaraIndex2 = undefined; });
-  return store.suaraIndex2;
+  if (!current) {
+    const first = store.suaraIndex2 = build();
+    first.catch(() => { store.suaraIndex2 = undefined; });
+    return first;
+  }
+  const now = await current;
+  // An old index still answers while the next one is made, so nobody waits for it.
+  if (Date.now() - now.at >= REFRESH_MS && !store.suaraNext) {
+    store.suaraNext = build()
+      .then((next) => { store.suaraIndex2 = Promise.resolve(next); }, () => {})
+      .finally(() => { store.suaraNext = undefined; });
+  }
+  return now;
 }
 
 /** The phrases a search covers: as typed, and the topic's other spellings. */
-export function phrasesOf(q: string): string[] {
+function phrasesOf(q: string): string[] {
   const typed = clean(q.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " "));
   if (typed.length < 2) return [];
   return SAME.find((s) => s.includes(typed)) ?? [typed];
 }
 
-export interface Search {
-  q: string;
-  /** Figures picked, months from/to (inclusive, YYYY-MM), group. */
-  figures: string[];
-  from: string | null;
-  to: string | null;
-  group: GroupId | null;
-  /** Also quotes that don't say the word, from news whose title does. */
-  wide: boolean;
-  oldest: boolean;
-  offset: number;
-}
-
-/** Quotes on a topic, oldest first. `wide`: also those from news whose title names it. */
-async function hitsFor(phrases: string[], wide = false): Promise<Item[]> {
+/** Quotes on a topic, oldest first. */
+async function hitsFor(phrases: string[]): Promise<Item[]> {
   const { db, items } = await index();
   // Every word must appear, the last as a prefix; a listed spelling as a phrase.
   const match = phrases.map((p) => {
     const w = p.split(" ").map((x) => `"${x}"`);
     return phrases.length > 1 ? `(${w.join(" + ")}${p.length > 4 ? " *" : ""})` : `(${w.join(" AND ")} *)`;
   }).join(" OR ");
-  return (db.prepare("SELECT rowid AS id FROM q WHERE q MATCH ?").all(wide ? match : `{quote} : (${match})`) as { id: number }[])
+  return (db.prepare("SELECT rowid AS id FROM q WHERE q MATCH ?").all(`{quote} : (${match})`) as { id: number }[])
     .map((h) => items.get(h.id)!)
     .sort((x, y) => x.date.localeCompare(y.date) || x.id - y.id);
-}
-
-export async function searchQuotes(s: Search): Promise<SuaraResult> {
-  const phrases = phrasesOf(s.q);
-  if (!phrases.length) return { phrases, total: 0, months: [], speakers: [], quotes: [], ends: null, perFigure: {} };
-  const hits = (await hitsFor(phrases, s.wide)).filter((i) => !s.group || i.group === s.group);
-
-  const inMonths = (i: Item) => (!s.from || i.month >= s.from) && (!s.to || i.month <= s.to);
-  const picked = (i: Item) => !s.figures.length || s.figures.includes(i.figure);
-
-  // Each control counts what the others leave, so no choice leads nowhere.
-  const byMonth = new Map<string, number>();
-  for (const i of hits) if (picked(i)) byMonth.set(i.month, (byMonth.get(i.month) ?? 0) + 1);
-  const bySpeaker = new Map<string, SuaraSpeaker>();
-  for (const i of hits) {
-    if (!inMonths(i)) continue;
-    const sp = bySpeaker.get(i.figure);
-    if (sp) sp.count++;
-    else bySpeaker.set(i.figure, { id: i.figure, name: i.name, role: i.role, avatar: i.avatar, count: 1 });
-  }
-  const rows = hits.filter((i) => inMonths(i) && picked(i));
-  const ends: SuaraResult["ends"] = s.figures.length === 1 && rows.length > 1 ? [rows[0], rows[rows.length - 1]] : null;
-  const ordered = s.oldest ? rows : [...rows].reverse();
-  const perFigure: Record<string, SuaraQuote[]> = {};
-  if (s.figures.length > 1) for (const f of s.figures) perFigure[f] = ordered.filter((i) => i.figure === f).slice(0, 12);
-  return {
-    phrases, total: rows.length,
-    months: [...byMonth].sort(([a], [b]) => a.localeCompare(b)).map(([month, count]) => ({ month, count })),
-    speakers: [...bySpeaker.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "id")),
-    quotes: ordered.slice(s.offset, s.offset + PAGE), ends, perFigure,
-  };
-}
-
-/** The article's text around a quote, or null when the quote isn't found in it. */
-export async function quoteContext(id: number): Promise<{ before: string; quote: string; after: string } | null> {
-  const r = await lqueryOne<{ quote: string; body: string | null }>(
-    `SELECT q.quote, a.body FROM event_quotes q JOIN articles a ON a.id = q.article_id WHERE q.id = ?`, [id]);
-  if (!r?.body) return null;
-  const body = clean(r.body), quote = clean(r.quote);
-  const at = body.indexOf(quote);
-  if (at < 0) return null;
-  const from = Math.max(0, at - 260), to = Math.min(body.length, at + quote.length + 260);
-  return {
-    before: (from > 0 ? "… " : "") + body.slice(from === 0 ? 0 : body.indexOf(" ", from) + 1, at),
-    quote,
-    after: body.slice(at + quote.length, to === body.length ? to : body.lastIndexOf(" ", to)) + (to < body.length ? " …" : ""),
-  };
 }
 
 /** An illustration for a topic: the wall's, or the newest whose file name has its words. */

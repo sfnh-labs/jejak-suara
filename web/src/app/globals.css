@@ -485,6 +485,10 @@
     letter-spacing: 0.08em;
     text-transform: uppercase;
   }
+  /* Phones: all five links on one line, edge to edge. */
+  @media (max-width: 480px) {
+    .nav-links[aria-label="Utama"] { width: 100%; justify-content: space-between; gap: 6px; font-size: clamp(10px, 2.9vw, 12px); letter-spacing: 0.02em; white-space: nowrap; }
+  }
   .nav-stats {
     display: flex;
     align-items: center;

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LogoMark } from "@/components/LogoMark";
+import { LINKS } from "@/components/Nav";
 import { firstName, initials } from "@/lib/design";
 import type { Face, Stage } from "@/lib/suaraTypes";
 import Catatan from "./Catatan";
@@ -49,6 +50,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
   const [target, setTarget] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [finding, setFinding] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [notice, setNotice] = useState("");
   const [size, setSize] = useState({ w: 0, h: 0 });
 
@@ -64,7 +66,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
   // ------------------------------------------------------------- moving about
 
   const setUrl = useCallback((next: { q: string; tokoh?: string; komik?: string; ucapan?: string }, push: boolean) => {
-    const url = `/suara?${new URLSearchParams(next as Record<string, string>)}`;
+    const url = `/?${new URLSearchParams(next as Record<string, string>)}`;
     window.history[push ? "pushState" : "replaceState"](null, "", url);
   }, []);
   const go = useCallback((to: number) => {
@@ -235,12 +237,23 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
 
       <header className={css.top}>
         <Link href="/" className={css.logo} aria-label="Jejak Suara, beranda"><LogoMark height={34} tier="L" color="currentColor" /><b>Jejak Suara</b></Link>
+        <nav aria-label="Utama" className={css.menu} data-open={menu || undefined} data-finding={finding || undefined} onKeyDown={(e) => { if (e.key === "Escape") setMenu(false); }}>
+          <button type="button" className={css.round} aria-label={menu ? "Tutup menu" : "Menu"} aria-expanded={menu} onClick={() => { setMenu((v) => !v); setFinding(false); }}>
+            <svg aria-hidden viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+              <path d={menu ? "M5 5l14 14M19 5L5 19" : "M4 7h16M4 12h16M4 17h16"} />
+            </svg>
+          </button>
+          <div className={css.links}>
+            {menu ? <Paper /> : null}
+            {LINKS.filter((l) => l.href !== "/").map((l) => <Link key={l.href} href={l.href}>{l.label}</Link>)}
+          </div>
+        </nav>
         {finding ? (
           <form role="search" className={css.search} onSubmit={find}>
             <input name="q" type="search" aria-label="Topik" placeholder="Topik apa?" autoFocus onKeyDown={(e) => { if (e.key === "Escape") setFinding(false); }} />
           </form>
         ) : null}
-        <button type="button" className={css.round} aria-label={finding ? "Tutup pencarian" : "Cari topik"} onClick={() => setFinding((v) => !v)}>
+        <button type="button" className={css.round} aria-label={finding ? "Tutup pencarian" : "Cari topik"} onClick={() => { setFinding((v) => !v); setMenu(false); }}>
           <svg aria-hidden viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
             {finding ? <path d="M5 5l14 14M19 5L5 19" /> : <><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5L21 21" /></>}
           </svg>
@@ -336,7 +349,7 @@ export default function Panggung({ initial }: { initial: Stage[] }) {
       </div>
       <p className={css.small}>
         Makin besar wajahnya, makin sering bicara. Ilustrasi, bukan foto.{" "}
-        <Link href={`/suara/teks?q=${encodeURIComponent(topic.q)}`}>Semua {topic.total.toLocaleString("id-ID")} ucapan</Link>
+        <b>{topic.total.toLocaleString("id-ID")} ucapan</b>
       </p>
 
       {comic ? (

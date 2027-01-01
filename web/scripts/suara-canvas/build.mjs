@@ -1,5 +1,5 @@
 /**
- * Packs /suara for the "Jejak Suara Screens" design canvas: the page's own code, with a
+ * Packs the home page for the "Jejak Suara Screens" design canvas: the page's own code, with a
  * snapshot of its data and pictures, as files for the canvas's `project/` folder.
  *   node scripts/suara-canvas/build.mjs <out>     (needs `next dev -p 3100` running)
  */
@@ -92,7 +92,7 @@ await build({
 });
 
 // --- base styles, as Next compiled them, without its font files
-const page = await (await fetch(`${BASE}/suara`)).text();
+const page = await (await fetch(`${BASE}/`)).text();
 const base = (await (await fetch(BASE + page.match(/\/_next\/static\/css\/app\/layout\.css[^"\\]*/)[0])).text()).replace(/@font-face\s*\{[^}]*\}/g, "");
 writeFileSync(join(dir, "base.css"), `${base}\n:root{--font-newsreader:'Newsreader';--font-public-sans:'Public Sans'}\nhtml,body{height:100%}\n`);
 

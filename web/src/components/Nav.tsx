@@ -2,8 +2,9 @@ import Link from "next/link";
 import { Logo, LogoMark } from "./LogoMark";
 import { editionParts } from "@/lib/design";
 
-const LINKS = [
+export const LINKS = [
   { href: "/", label: "Beranda" },
+  { href: "/terbaru", label: "Terbaru" },
   { href: "/tokoh", label: "Tokoh" },
   { href: "/linimasa", label: "Linimasa" },
   { href: "/tentang", label: "Dukung Kami" },

@@ -1,4 +1,4 @@
-"""Where the face is in each figure's portrait, for the comic on /suara.
+"""Where the face is in each figure's portrait, for the comic on the home page.
 
 An avatar is a crop of its portrait around the face, so finding the one in the
 other gives the face. Writes web/src/lib/tokoh-faces.json: figure id to the

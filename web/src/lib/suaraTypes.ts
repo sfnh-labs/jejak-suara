@@ -33,20 +33,6 @@ export interface Detail extends SuaraQuote {
   sources: { source: string; url: string; title: string }[];
 }
 
-export interface SuaraSpeaker { id: string; name: string; role: string; avatar: string | null; count: number }
-
-export interface SuaraResult {
-  phrases: string[];
-  total: number;
-  months: { month: string; count: number }[];
-  speakers: SuaraSpeaker[];
-  quotes: SuaraQuote[];
-  /** One figure picked: their first and latest quote. */
-  ends: [SuaraQuote, SuaraQuote] | null;
-  /** Several picked: each one's quotes, for the columns. */
-  perFigure: Record<string, SuaraQuote[]>;
-}
-
 /** `says`: short quotes for passing by, each with its place in the stage's `months`. */
 export interface Face { id: string; name: string; role: string; avatar: string | null; count: number; perMonth: number[]; says: { id: number; text: string; month: number; judged: boolean }[] }
 
