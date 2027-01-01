@@ -132,6 +132,12 @@ def main(argv: list[str] | None = None) -> int:
                           help="cluster recent peristiwa again under the current rules")
     p_rc.add_argument("since", help="peristiwa dated this day or later (YYYY-MM-DD)")
     p_rc.add_argument("--apply", action="store_true", help="write it; without, only count")
+    p_mp = sub.add_parser("merge-peristiwa", help="merge peristiwa that are one story into one event")
+    p_mp.add_argument("keep", type=int, help="the event that stays")
+    p_mp.add_argument("dups", type=int, nargs="+", help="the events merged into it")
+    p_mp.add_argument("--stray", action="append", default=[], metavar="ARTICLE",
+                      help="an article of theirs that is about something else: set aside (repeatable)")
+    p_mp.add_argument("--apply", action="store_true", help="write it; without, only count")
     p_ce = sub.add_parser("cluster-eval",
                           help="score the peristiwa clustering against the curator's article labels")
     p_ce.add_argument("since", help="replay peristiwa dated this day or later (YYYY-MM-DD)")
@@ -140,6 +146,9 @@ def main(argv: list[str] | None = None) -> int:
     p_rv = sub.add_parser("review-points", help="Sonnet answers open curation points, applied where switched on and proven")
     p_rv.add_argument("--budget", type=int, default=None,
                       help="most points to ask this run (default JEJAK_REVIEW_BUDGET, 1000)")
+    p_rv.add_argument("--skip", action="append", default=[], metavar="KIND",
+                      choices=("pembicara", "tentang", "terkait", "peristiwa", "lini"),
+                      help="a kind of point not to ask about this run (repeatable)")
     # Curation upkeep: draft what /kurasi left undone, learn from the curator.
     sub.add_parser("kurasi")
     sub.add_parser("organizations")
@@ -263,6 +272,17 @@ def main(argv: list[str] | None = None) -> int:
             print("doubtful-speakers:", curation_points.open_doubtful_speakers(conn))
         if args.cmd == "recluster-peristiwa":
             print("recluster-peristiwa:", cluster_mod.recluster_peristiwa(conn, args.since, apply=args.apply))
+        if args.cmd == "merge-peristiwa":
+            from . import merge_events
+            try:
+                stats = merge_events.merge_peristiwa(conn, args.keep, args.dups, args.stray)
+            except merge_events.Refused as e:
+                raise SystemExit(f"merge-peristiwa: {e}")
+            if args.apply:
+                conn.commit()
+            else:
+                conn.rollback()
+            print("merge-peristiwa:" if args.apply else "merge-peristiwa (nothing written):", stats)
         if args.cmd == "cluster-eval":
             from . import cluster_labels
             sets = dict(x.split("=", 1) for x in args.set)
@@ -272,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
             print("cluster-eval:", cluster_labels.evaluate(conn, args.since, {k: float(v) for k, v in sets.items()}))
         if args.cmd == "review-points":
             from . import point_review
-            print("review-points:", point_review.review_points(conn, args.budget))
+            print("review-points:", point_review.review_points(conn, args.budget, args.skip))
             # Speakers it named: tracked after all, made hidden figures, or
             # (a single name, a name turned down) left for /kandidat.
             print("speakers:", {"resolved": point_review.resolve_names(conn),

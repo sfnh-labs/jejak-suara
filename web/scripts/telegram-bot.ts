@@ -1379,21 +1379,38 @@ async function autoText(note = ""): Promise<[string, Keyboard]> {
   return [lines.join("\n"), rows];
 }
 
+/** Sonnet's applied answer as a statement: its Bukan to "Catatan ini terkait X" is "Catatan ini tidak terkait X". */
+function sonnetClaim(p: Point): string {
+  const said = sonnetSays(p);
+  if (p.kind === "pembicara") return `“${p.proposal.speaker ?? ""}” ${(said ?? p.correction ?? "–").replace(/^ini /, "adalah ")}`;
+  const claim = p.proposal.claim;
+  if (said !== "Bukan") return claim;
+  const not = claim.replace(/^(\S+ ini) (terkait|tentang|bagian|lanjutan)\b/, (_, a, w) => `${a} ${w === "terkait" ? "tidak" : "bukan"} ${w}`);
+  return not === claim ? `Bukan: ${claim}` : not;
+}
+
 /** The next auto answer to look at, on the overview's message or a new one. */
 async function showAutoAnswer(s: State, msgId?: number): Promise<void> {
   const p = await getNextAutoAnswered(s.autoSeen);
-  // The card as it was asked, said as what was done and what Salah does instead.
-  const asked = p ? (await cardText(p)).replace("<b>Jika Ya:</b>", "<b>Sudah dilakukan:</b>").replace("<b>Jika Bukan:</b>", "<b>Jika Salah:</b>") : "";
-  const text = p
-    ? `<b>🤖 Dijawab otomatis: ${p.by_sonnet ? `jawaban Sonnet${p.correction ? ` (${esc(p.correction)})` : ""}` : "Ya"}</b> · ${esc(day(p.answered_at))}${p.by_sonnet ? "\n<i>Salah: dikembalikan dan ditanyakan lagi padamu.</i>" : ""}\n\n${p.by_sonnet ? asked.replace("<b>Sudah dilakukan:</b>", "<b>Jika Ya:</b>").replace("<b>Jika Salah:</b>", "<b>Jika Bukan:</b>") : asked}`
-    : "Tidak ada jawaban otomatis lagi yang belum kamu periksa.";
+  let text = "Tidak ada jawaban otomatis lagi yang belum kamu periksa.";
+  if (p?.by_sonnet) {
+    // What is judged is Sonnet's answer, not the claim: a Bukan said as such,
+    // and no "Jika Ya / Jika Bukan" lines, which read as answers to the claim.
+    const asked = (await cardText(p)).replace(/\n<b>Jika (?:Ya|Bukan):<\/b>[^\n]*/g, "");
+    text = `<b>🤖 PERIKSA JAWABAN SONNET</b> · ${esc(day(p.answered_at))}\n\n${asked}\n\n👉 <b>Menurut Sonnet: ${esc(sonnetClaim(p))}</b>\nApakah Sonnet benar? <i>Kalau salah, jawabannya dibatalkan dan ditanyakan lagi padamu.</i>`;
+  } else if (p) {
+    // The card as it was asked, said as what was done and what Salah does instead.
+    const asked = (await cardText(p)).replace("<b>Jika Ya:</b>", "<b>Sudah dilakukan:</b>").replace("<b>Jika Bukan:</b>", "<b>Jika Salah:</b>");
+    text = `<b>🤖 Dijawab otomatis: Ya</b> · ${esc(day(p.answered_at))}\n\n${asked}`;
+  }
   // Its source, to judge it by: the point's own article, or else the catatan's first.
   const article = p && !p.article_url
     ? await lqueryOne<{ url: string | null; source: string | null }>(
         `SELECT url, source FROM articles WHERE event_id = ? ORDER BY published_at, id LIMIT 1`, [p.event_id])
     : p && { url: p.article_url, source: p.source };
   const rows: Keyboard = p
-    ? [[{ text: "❌ Salah", callback_data: `os:${p.id}` }, { text: "✅ Benar, lanjut", callback_data: `ok:${p.id}` }],
+    ? [[{ text: p.by_sonnet ? "❌ Sonnet salah" : "❌ Salah", callback_data: `os:${p.id}` },
+        { text: p.by_sonnet ? "✅ Sonnet benar" : "✅ Benar, lanjut", callback_data: `ok:${p.id}` }],
        ...articleRow(article?.url ?? null, article?.source ?? null)]
     : [];
   if (msgId) await edit(msgId, text, rows);
