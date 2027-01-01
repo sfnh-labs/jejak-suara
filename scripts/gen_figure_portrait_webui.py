@@ -557,6 +557,116 @@ FIGURES = [
         'Donny Ermawan',
         'a middle-aged man in a defence-ministry dark uniform, seated at a table with a model of a warship and a briefing folder, a naval cadet standing beside him',
     ),
+    (
+        'agus-andrianto',
+        'Agus Andrianto',
+        'front-facing portrait of one person in the foreground, a middle-aged man in a dark immigration-ministry uniform, standing behind a passport counter holding an open passport, an airport hall window behind',
+    ),
+    (
+        'herman-khaeron',
+        'Herman Khaeron',
+        'portrait of one man alone, waist up, a middle-aged Indonesian legislator in a blue jacket over a white shirt, clean smooth face, seated at a committee table with a folder of papers, speaking into a microphone, a plain wall behind',
+    ),
+    (
+        'chico-hakim',
+        'Chico Hakim',
+        'portrait of one man alone, waist up, a middle-aged Indonesian spokesman in a brown batik shirt, speaking into a microphone at a press desk, facing the viewer, the tall National Monument obelisk of Jakarta through the window',
+    ),
+    (
+        'destry-damayanti',
+        'Destry Damayanti',
+        'front-facing portrait of one person in the foreground, a woman in her sixties in a formal blazer, standing at a central bank lectern presenting an interest rate chart, a tall bank building through the window behind her',
+    ),
+    (
+        'antonio-guterres',
+        'Antonio Guterres',
+        'front-facing portrait of one person in the foreground, an elderly European statesman in a dark suit and blue tie, standing at a green marble podium with an olive branch emblem behind him, one hand raised in appeal',
+    ),
+    (
+        'pratikno',
+        'Pratikno',
+        'front-facing portrait of one person in the foreground, an elderly man of slim build in a white shirt, seated at a palace meeting table with an advisory report, tall pillars and a garden behind',
+    ),
+    (
+        'hotman-paris',
+        'Hotman Paris',
+        'front-facing portrait of one person in the foreground, a stocky elderly lawyer in a bright patterned suit, standing before a courthouse staircase holding a case file under one arm',
+    ),
+    (
+        'bobby-rasyidin',
+        'Bobby Rasyidin',
+        'front-facing portrait of one person in the foreground, a middle-aged man in a dark suit, standing on a railway platform beside a long-distance train',
+    ),
+    (
+        'jazilul-fawaid',
+        'Jazilul Fawaid',
+        'front-facing portrait of one person in the foreground, a middle-aged man in a black peci cap and green party jacket, seated at a parliament desk speaking into a microphone, a stack of bills before him',
+    ),
+    (
+        'hasan-nasbi',
+        'Hasan Nasbi',
+        'front-facing portrait of one person in the foreground, a middle-aged man in a white shirt, standing at a palace press lectern reading a statement, tall pillars behind',
+    ),
+    (
+        'ahmad-rizal-ramdhani',
+        'Ahmad Rizal Ramdhani',
+        'front-facing portrait of one person in the foreground, a sturdy middle-aged man in a dark field uniform, standing in a rice warehouse with one hand on stacked rice sacks',
+    ),
+    (
+        'budi-hermanto',
+        'Budi Hermanto',
+        'front-facing portrait of one person in the foreground, a middle-aged police officer in a brown Indonesian police uniform, standing at a press briefing table with microphones, a police emblem banner behind him',
+    ),
+    (
+        'marco-rubio',
+        'Marco Rubio',
+        'portrait of one man alone, waist up, an American secretary of state with neat short dark brown hair in a navy suit and red tie, speaking at a podium, the white columns of a Washington building and an American flag behind him',
+    ),
+    (
+        'sultan-bachtiar-najamudin',
+        'Sultan Bachtiar Najamudin',
+        'front-facing portrait of one person in the foreground, a middle-aged man in a black peci cap and dark suit, seated in a high carved chair at a senate chamber holding a wooden gavel',
+    ),
+    (
+        'bahtra-banong',
+        'Bahtra Banong',
+        'front-facing portrait of one person in the foreground, a middle-aged man in a white shirt with a red party badge, seated at a parliament committee table turning the pages of an election bill, a microphone before him',
+    ),
+    (
+        'bestari-barus',
+        'Bestari Barus',
+        'front-facing portrait of one person in the foreground, a middle-aged man in a red party jacket, standing at a party office table with a map of districts spread before him',
+    ),
+    (
+        'alex-indra-lukman',
+        'Alex Indra Lukman',
+        'front-facing portrait of one person in the foreground, a middle-aged man in a dark red batik shirt, standing at the edge of a rice field holding a sheaf of rice, hills behind',
+    ),
+    (
+        'dony-oskaria',
+        'Dony Oskaria',
+        'front-facing portrait of one person in the foreground, a middle-aged man in a dark suit, standing at a boardroom table with model ships, planes and power towers representing state companies, a city skyline behind',
+    ),
+    (
+        'arifah-choiri-fauzi',
+        'Arifah Choiri Fauzi',
+        'front-facing portrait of one person in the foreground, a middle-aged woman in a headscarf and formal batik jacket, seated at a community centre table with picture books before her, a garden behind',
+    ),
+    (
+        'almuzzammil-yusuf',
+        'Almuzzammil Yusuf',
+        'front-facing portrait of one person in the foreground, an elderly man in a black peci cap and white shirt with an orange scarf, standing at a party congress lectern, one hand raised while speaking',
+    ),
+    (
+        'anne-purba',
+        'Anne Purba',
+        "front-facing portrait of one person in the foreground, a woman in a dark railway company blazer, standing in a station hall speaking into a microphone, a train behind",
+    ),
+    (
+        'dadang-hartanto',
+        'Dadang Hartanto',
+        'front-facing portrait of one person in the foreground, a senior police general in a brown Indonesian police uniform and cap, standing in a command room beside a large city map',
+    ),
 ]
 
 
